@@ -12,6 +12,7 @@ enum Route: Hashable {
     case chat(Chat)
     case talk(Talk)
     case providers
+    case voice
     case settings
     case computer(String)
     case link

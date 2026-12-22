@@ -21,7 +21,21 @@ nonisolated enum Markdown {
         init(_ kind: PresentationIntent.Kind?, _ id: Int) { (self.kind, self.id) = (kind, id) }
     }
 
+    /// A code block alone, open or closed: it may get long, and is read again with every word.
+    private static func codeOnly(_ s: String) -> Block? {
+        guard s.hasPrefix("```"), !s.hasPrefix("````") else { return nil }
+        var lines = s.trimmingCharacters(in: .newlines).split(separator: "\n", omittingEmptySubsequences: false)
+        guard !lines[0].dropFirst(3).contains("`") else { return nil }
+        lines.removeFirst()
+        if let end = lines.firstIndex(where: { $0.drop { $0 == " " }.hasPrefix("```") }) {
+            guard end == lines.count - 1, lines[end].trimmingCharacters(in: .whitespaces) == "```" else { return nil }
+            lines.removeLast()
+        }
+        return .code(lines.joined(separator: "\n").trimmingCharacters(in: .newlines))
+    }
+
     static func parse(_ s: String) -> [Block] {
+        if let c = codeOnly(s) { return [c] }
         var o = AttributedString.MarkdownParsingOptions(allowsExtendedAttributes: false, interpretedSyntax: .full, failurePolicy: .returnPartiallyParsedIfPossible)
         o.appliesSourcePositionAttributes = false
         guard !s.isEmpty, let a = try? AttributedString(markdown: s, options: o) else { return s.isEmpty ? [] : [.text(AttributedString(s))] }
@@ -170,8 +184,8 @@ private struct BlockView: View, Equatable {
 
     var body: some View {
         switch block {
-        case .text(let t): Text(t).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
-        case .heading(let n, let t): Text(t).font(n == 1 ? .title2.bold() : n == 2 ? .title3.bold() : .headline).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+        case .text(let t): Rich(t).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
+        case .heading(let n, let t): Rich(t).font(n == 1 ? .title2.bold() : n == 2 ? .title3.bold() : .headline).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
         case .code(let s): Code(text: s)
         case .quote(let b):
             Blocks(blocks: b).foregroundStyle(.secondary).padding(.leading, 14)
@@ -185,21 +199,7 @@ private struct BlockView: View, Equatable {
                     }
                 }
             }
-        case .table(let rows):
-            ScrollView(.horizontal) {
-                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 20, verticalSpacing: 9) {
-                    ForEach(Array(rows.enumerated()), id: \.offset) { r, row in
-                        if r > 0 { Divider().gridCellUnsizedAxes(.horizontal) }
-                        GridRow {
-                            ForEach(Array(row.enumerated()), id: \.offset) { _, c in
-                                Text(c).font(r == 0 ? .subheadline.weight(.semibold) : .subheadline).foregroundStyle(r == 0 ? .secondary : .primary).frame(maxWidth: 240, alignment: .leading).fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                    }
-                }
-                .padding(.vertical, 2)
-            }
-            .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        case .table(let rows): TableView(rows: rows)
         case .rule: Divider()
         }
     }

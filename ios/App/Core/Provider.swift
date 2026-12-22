@@ -13,6 +13,17 @@ nonisolated struct Provider: Codable, Identifiable, Equatable, Sendable {
     var key = ""
     /// What it offers, as it said last.
     var models: [String] = []
+    /// Written by hand: not every service lists its models.
+    var own: [String]?
+    var all: [String] { (own ?? []) + models.filter { own?.contains($0) != true } }
+
+    /// True when it was not there yet.
+    @discardableResult mutating func add(_ model: String) -> Bool {
+        let m = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !m.isEmpty, !all.contains(m) else { return false }
+        own = (own ?? []) + [m]
+        return true
+    }
 
     /// Services many people use; anything else is added by its address.
     static let known: [Provider] = [
@@ -31,8 +42,8 @@ nonisolated struct Provider: Codable, Identifiable, Equatable, Sendable {
         for end in ["/", "/chat/completions", "/messages", "/models", "/"] where a.hasSuffix(end) { a.removeLast(end.count) }
         if !a.isEmpty, !a.contains("://") { a = "https://" + a }
         guard let u = URL(string: a), ["https", "http"].contains(u.scheme), u.host() != nil else { throw Failure("This is not an address: \(address)") }
-        // Anthropic's own documents leave the version out.
-        return (format == .anthropic && u.path().isEmpty ? u.appending(path: "v1") : u).appending(path: request)
+        // For Anthropic's way of talking the version is left out of the address, as its own libraries do it.
+        return (format == .anthropic && u.lastPathComponent.wholeMatch(of: /v\d+\w*/) == nil ? u.appending(path: "v1") : u).appending(path: request)
     }
 
     func request(_ name: String, body: JSON? = nil) throws -> URLRequest {
@@ -54,13 +65,32 @@ nonisolated struct Provider: Codable, Identifiable, Equatable, Sendable {
 
     // ---- a request --------------------------------------------------------------------------------
 
+    /// How much a model may think before it answers.
+    enum Thinking: String, Codable, CaseIterable, Sendable {
+        case off, low, medium, high
+        var name: String { rawValue.capitalized }
+        fileprivate var tokens: Int { [.off: 0, .low: 3000, .medium: 10000, .high: 24000][self]! }
+    }
+
+    /// Services want to be asked for thoughts in different ways, and refuse what they do not know. The likely one first;
+    /// what worked is remembered.
+    enum Way: String, Codable, Sendable { case budget, adaptive, effort, router, toggle, plain, small }
+
+    func ways(_ t: Thinking) -> [Way] {
+        let host = (try? url("models"))?.host() ?? ""
+        if format == .anthropic { return t == .off ? [.plain, .small] : host == "api.anthropic.com" ? [.adaptive, .budget, .plain, .small] : [.budget, .adaptive, .plain, .small] }
+        if host.hasSuffix("openrouter.ai") { return [.router, .plain] }
+        if ["deepseek.com", "z.ai", "bigmodel.cn", "moonshot.ai", "moonshot.cn"].contains(where: host.hasSuffix) { return [.toggle, .plain] }
+        return [.effort, .plain]
+    }
+
     struct Turn: Sendable {
         let user: Bool
         let text: String
         var photos: [Data] = []
     }
 
-    func body(model: String, instructions: String, turns: [Turn]) -> JSON {
+    func body(model: String, instructions: String, turns: [Turn], thinking: Thinking = .off, way: Way = .plain) -> JSON {
         let pictures = { (t: Turn) in
             t.photos.map { p -> JSON in
                 format == .anthropic ? ["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": .string(p.base64EncodedString())]]
@@ -73,14 +103,68 @@ nonisolated struct Provider: Codable, Identifiable, Equatable, Sendable {
         }
         var b: [String: JSON] = ["model": .string(model), "stream": true]
         if format == .anthropic {
-            b["max_tokens"] = 16000
+            b["max_tokens"] = .number(way == .small ? 4096 : Double(16000 + (way == .budget ? thinking.tokens : 0)))
             if !instructions.isEmpty { b["system"] = .string(instructions) }
         } else if !instructions.isEmpty { messages.insert(["role": "system", "content": .string(instructions)], at: 0) }
         b["messages"] = .array(messages)
+        switch way {
+        case .budget: b["thinking"] = ["type": "enabled", "budget_tokens": .number(Double(thinking.tokens))]
+        case .adaptive:
+            // Anthropic sends the thoughts only when they are asked for by name; others do not know that name.
+            b["thinking"] = (try? url("models"))?.host() == "api.anthropic.com" ? ["type": "adaptive", "display": "summarized"] : ["type": "adaptive"]
+            b["output_config"] = ["effort": .string(thinking.rawValue)]
+        case .effort: b["reasoning_effort"] = .string(thinking == .off ? "none" : thinking.rawValue)
+        case .router: b["reasoning"] = thinking == .off ? ["enabled": false] : ["effort": .string(thinking.rawValue)]
+        case .toggle: b["thinking"] = ["type": thinking == .off ? "disabled" : "enabled"]
+        case .plain, .small: break
+        }
         return .object(b)
     }
 
     enum Piece: Equatable, Sendable { case text(String), thinking(String), cut }
+
+    /// Programs on one's own computer often write the thoughts into the answer, between <think> and </think>.
+    struct Thoughts {
+        private enum Place { case start, inside, outside }
+        private var place = Place.start
+        private var held = ""
+
+        mutating func take(_ t: String) -> [Piece] {
+            held += t
+            var out: [Piece] = []
+            if place == .start {
+                let head = held.drop(while: \.isWhitespace)
+                if head.hasPrefix("<think>") { (place, held) = (.inside, String(head.dropFirst(7))) } else if "<think>".hasPrefix(head) { return [] } else { place = .outside }
+            }
+            if place == .inside {
+                if let r = held.range(of: "</think>") {
+                    out.append(.thinking(String(held[..<r.lowerBound])))
+                    (place, held) = (.outside, String(held[r.upperBound...].drop(while: \.isWhitespace)))
+                } else {
+                    // The end of the mark may still be on its way.
+                    let keep = (1 ..< 8).reversed().first { held.hasSuffix("</think>".prefix($0)) } ?? 0
+                    out.append(.thinking(String(held.dropLast(keep))))
+                    held = String(held.suffix(keep))
+                }
+            }
+            if place == .outside {
+                out.append(.text(held))
+                held = ""
+            }
+            return out.filter { $0 != .text("") && $0 != .thinking("") }
+        }
+
+        mutating func end() -> [Piece] {
+            defer { held = "" }
+            return held.isEmpty ? [] : [place == .inside ? .thinking(held) : .text(held)]
+        }
+    }
+
+    /// The service understood us, and does not do what was asked.
+    struct Refused: LocalizedError {
+        let code: Int, text: String
+        var errorDescription: String? { text }
+    }
 
     /// One event of an answer. Throws when the service says that something went wrong.
     static func pieces(of j: JSON) throws -> [Piece] {
@@ -128,7 +212,7 @@ nonisolated struct Provider: Codable, Identifiable, Equatable, Sendable {
         case 429: "Too many requests, or no credit left."
         default: "The service answered \(code)."
         }
-        throw Failure(said.map { "\(what) It says: \($0.prefix(400))" } ?? what)
+        throw Refused(code: code, text: said.map { "\(what) It says: \($0.prefix(400))" } ?? what)
     }
 
     /// The answer, as it is written.
@@ -139,7 +223,7 @@ nonisolated struct Provider: Codable, Identifiable, Equatable, Sendable {
                 let r = try request(format == .anthropic ? "messages" : "chat/completions", body: body)
                 let (bytes, response) = try await Self.session.bytes(for: r)
                 try await Self.check(response) { try await bytes.prefix(20000).reduce(into: Data()) { $0.append($1) } }
-                var line = Data(), said = false
+                var line = Data(), said = false, thoughts = Thoughts()
                 // By hand: Foundation's lines also end at characters that may stand in a text.
                 for try await b in bytes {
                     guard b == 0x0a else { line.append(b); continue }
@@ -147,9 +231,10 @@ nonisolated struct Provider: Codable, Identifiable, Equatable, Sendable {
                     guard line.starts(with: Data("data:".utf8)), let j = try? JSON.parse(Data(line.dropFirst(5))) else { continue }
                     for p in try Self.pieces(of: j) {
                         said = true
-                        to.yield(p)
+                        if case .text(let t) = p { for x in thoughts.take(t) { to.yield(x) } } else { to.yield(p) }
                     }
                 }
+                for x in thoughts.end() { to.yield(x) }
                 if !said { throw Failure("The service gave an empty answer.") }
                 to.finish()
             } catch { to.finish(throwing: error) }

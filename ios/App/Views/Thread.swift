@@ -10,13 +10,11 @@ struct Thread<Content: View, Dock: View>: View {
     @ViewBuilder let content: Content
     @ViewBuilder let dock: Dock
 
-    @State var atEnd = true
     @State var far = false
     @State var adding = false
     @State var keeper = Keeper()
-    @State var position = ScrollPosition(edge: .bottom)
 
-    private nonisolated struct Seen: Equatable { var end: Bool, far: Bool, top: Bool }
+    private nonisolated struct Seen: Equatable { var far: Bool, top: Bool }
 
     var body: some View {
         ScrollView {
@@ -25,48 +23,38 @@ struct Thread<Content: View, Dock: View>: View {
                 .background(keeper.view)
                 .padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 16)
                 .frame(maxWidth: 760).frame(maxWidth: .infinity)
+                .contentShape(.rect)
+                // A tap anywhere puts the keyboard away, also one on something that does something else as well.
+                .simultaneousGesture(TapGesture().onEnded { hideKeyboard() })
         }
-        .scrollPosition($position)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
-        // What grows below the reader does not move them.
-        .defaultScrollAnchor(atEnd ? .bottom : .top, for: .sizeChanges)
         .defaultScrollAnchor(.top, for: .alignment)
         .scrollDismissesKeyboard(.interactively)
         // The title stays readable, whatever goes by under it.
         .scrollEdgeEffectStyle(.hard, for: .top)
         .onScrollGeometryChange(for: Seen.self) { g in
             let left = g.contentSize.height + g.contentInsets.bottom - g.contentOffset.y - g.containerSize.height
-            return Seen(end: left < 40, far: left > 500, top: g.contentOffset.y + g.contentInsets.top < 1200)
+            return Seen(far: left > 500, top: g.contentOffset.y + g.contentInsets.top < 1200)
         } action: { _, s in
-            if s.end { atEnd = true }
             far = s.far
             if s.top, hasOlder, !adding { more() }
         }
-        .onScrollPhaseChange { _, phase, c in
-            // Only the reader goes up.
-            guard phase == .interacting || phase == .decelerating || phase == .idle else { return }
-            let g = c.geometry
-            let left = g.contentSize.height + g.contentInsets.bottom - g.contentOffset.y - g.containerSize.height
-            if phase == .interacting { atEnd = false } else if left < 40 { atEnd = true }
-        }
-        .onChange(of: sends) { toEnd() }
+        // The keyboard, a longer message, a question: the place for the conversation has changed.
+        .onScrollGeometryChange(for: [CGFloat].self) { [$0.containerSize.height, $0.contentInsets.bottom, $0.contentInsets.top] } action: { _, _ in keeper.follow() }
+        .onScrollPhaseChange { _, phase in keeper.finger(phase == .interacting, resting: phase == .idle) }
+        .onChange(of: sends) { keeper.toEnd() }
         .overlay(alignment: .bottomTrailing) {
             ZStack {
-                if far, !atEnd {
-                    Button("To the end", systemImage: "arrow.down") { toEnd() }
+                if far, !keeper.atEnd {
+                    Button("To the end", systemImage: "arrow.down") { keeper.toEnd() }
                         .labelStyle(.iconOnly).font(.body.weight(.semibold)).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
                         .transition(.scale(scale: 0.7).combined(with: .opacity))
                 }
             }
-            .animation(.snappy(duration: 0.25), value: far && !atEnd)
+            .animation(.smooth(duration: 0.3), value: far && !keeper.atEnd)
             .padding(.trailing, 14).padding(.bottom, 8)
         }
         .safeAreaBar(edge: .bottom, spacing: 0) { dock }
-    }
-
-    private func toEnd() {
-        atEnd = true
-        withAnimation(.snappy(duration: 0.35)) { position.scrollTo(edge: .bottom) }
     }
 
     private func more() {
@@ -80,27 +68,83 @@ struct Thread<Content: View, Dock: View>: View {
     }
 }
 
-/// Older entries come in above what is being read, and that stays where it is, also under a moving finger: the list is
-/// moved on by exactly as much as it has grown, before it is drawn. SwiftUI's own anchors do not do this while it moves.
-final class Keeper {
-    private weak var list: UIScrollView?
-    private var watcher: NSKeyValueObservation?
-    private var height: CGFloat?
+/// Moves a conversation as a hand would: it glides after the end while text is written, and what is being read further up
+/// stays where it is when older entries come in above it, also under a moving finger.
+@Observable final class Keeper {
+    /// The reader is at the end, and wants to stay there.
+    private(set) var atEnd = true
+    @ObservationIgnored private weak var list: UIScrollView?
+    @ObservationIgnored private var watcher: NSKeyValueObservation?
+    @ObservationIgnored private var height: CGFloat?
+    @ObservationIgnored private var link: CADisplayLink?
+    @ObservationIgnored private var last: CFTimeInterval = 0
+    /// Just opened: its end is where one is, not where one goes.
+    @ObservationIgnored private var born = Date.now
 
     var view: some View { Finder { [weak self] in self?.found($0) } }
 
-    func hold() { height = list?.contentSize.height }
+    func hold() { if !atEnd { height = list?.contentSize.height } }
 
     private func found(_ l: UIScrollView?) {
         guard l !== list else { return }
         list = l
+        born = .now
         watcher = l?.observe(\.contentSize) { [weak self] l, _ in MainActor.assumeIsolated { self?.grown(l) } }
     }
 
     private func grown(_ l: UIScrollView) {
-        guard let had = height, l.contentSize.height > had else { return }
-        height = nil
-        l.contentOffset.y += l.contentSize.height - had
+        if let had = height, l.contentSize.height > had {
+            height = nil
+            l.contentOffset.y += l.contentSize.height - had
+        } else { follow() }
+    }
+
+    func finger(_ down: Bool, resting: Bool) {
+        // Only the reader goes up.
+        if down { atEnd = false } else if gap < 40 { atEnd = true }
+        if resting { follow() }
+    }
+
+    func toEnd() {
+        atEnd = true
+        follow()
+    }
+
+    /// How far below the screen the end is.
+    private var gap: CGFloat {
+        guard let l = list else { return 0 }
+        let inset = l.adjustedContentInset
+        return max(-inset.top, l.contentSize.height + inset.bottom - l.bounds.height) - l.contentOffset.y
+    }
+
+    func follow() {
+        guard atEnd, link == nil, let l = list, abs(gap) > 0.5 else { return }
+        if Date.now.timeIntervalSince(born) < 0.4 || UIAccessibility.isReduceMotionEnabled { return l.contentOffset.y += gap }
+        let d = CADisplayLink(target: Beat { [weak self] in self?.step($0) }, selector: #selector(Beat.beat))
+        d.preferredFrameRateRange = .init(minimum: 60, maximum: 120, preferred: 120)
+        d.add(to: .main, forMode: .common)
+        (link, last) = (d, CACurrentMediaTime())
+    }
+
+    private func step(_ d: CADisplayLink) {
+        let now = CACurrentMediaTime()
+        defer { last = now }
+        guard atEnd, let l = list, !l.isTracking, !l.isDecelerating, abs(gap) > 0.5 else {
+            d.invalidate()
+            link = nil
+            return
+        }
+        // From far away only the last part of the way is worth seeing.
+        if gap > l.bounds.height { l.contentOffset.y += gap - l.bounds.height * 0.6 }
+        // The same way in the same time, however many pictures a second there are.
+        l.contentOffset.y += gap * (1 - exp(-min(0.05, now - last) * 11))
+        if abs(gap) < 1 { l.contentOffset.y += gap }
+    }
+
+    private final class Beat: NSObject {
+        let on: (CADisplayLink) -> Void
+        init(_ f: @escaping (CADisplayLink) -> Void) { on = f }
+        @objc func beat(_ d: CADisplayLink) { on(d) }
     }
 
     private struct Finder: UIViewRepresentable {
@@ -119,7 +163,7 @@ final class Keeper {
             override func didMoveToWindow() {
                 var v = superview
                 while let u = v, !(u is UIScrollView) { v = u.superview }
-                found(v as? UIScrollView)
+                found(window == nil ? nil : v as? UIScrollView)
             }
         }
     }
@@ -171,43 +215,6 @@ struct Queued: View {
             Text(note).font(.caption).foregroundStyle(.secondary).padding(.trailing, 6)
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
-    }
-}
-
-/// Three dots: something is going on, and nothing shows it yet.
-struct Pulse: View {
-    var body: some View {
-        Image(systemName: "ellipsis").font(.title2.weight(.bold)).symbolEffect(.variableColor.iterative.dimInactiveLayers, options: .repeating).foregroundStyle(.secondary).frame(height: 22).accessibilityLabel("Working")
-    }
-}
-
-/// How a model came to its answer: one line, the rest when it is tapped.
-struct ThinkingView: View {
-    let text: String
-    let since: Date?
-    var seconds: Double?
-    var whole: (() async -> String?)?
-    @State var open = false
-    @State var full: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button {
-                if !open, since == nil, full == nil, let whole { Task { full = await whole() } }
-                withAnimation(.snappy(duration: 0.25)) { open.toggle() }
-            } label: {
-                HStack(spacing: 5) {
-                    if let since { Text("Thinking") ; Clock(since: since) } else { Text(seconds.flatMap { $0 < 1 ? nil : "Thought for \(duration($0))" } ?? "Thought") }
-                    Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).rotationEffect(.degrees(open ? 90 : 0))
-                }
-                .font(.subheadline).foregroundStyle(.secondary).frame(minHeight: 24).contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            if open {
-                Text(verbatim: (full ?? text).trimmingCharacters(in: .whitespacesAndNewlines)).font(.subheadline).lineSpacing(2).foregroundStyle(.secondary)
-                    .padding(.leading, 14).overlay(alignment: .leading) { Capsule().fill(Color.hairline).frame(width: 3) }
-            }
-        }
     }
 }
 

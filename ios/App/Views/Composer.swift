@@ -14,23 +14,16 @@ import UniformTypeIdentifiers
 
     var said: String { talk?.text ?? "" }
 
-    func begin(_ all: [Host], into d: Draft) {
+    func begin(_ hosts: [Host], into d: Draft) {
         guard talk == nil else { return }
-        let hosts = all.filter { $0.phase == .ready }
-        guard !hosts.isEmpty else {
-            // They write it down, so they have to be unlocked first.
-            return _ = Task {
-                await Phone.shared.unlock()
-                for _ in 0 ..< 30 where !all.contains(where: { $0.phase == .ready }) { try? await Task.sleep(for: .milliseconds(100)) }
-                if all.contains(where: { $0.phase == .ready }) { begin(all, into: d) } else { Phone.shared.say("Your computer writes down what you say. It is not connected right now.") }
-            }
-        }
         #if DEBUG
         let mic: any Microphone = ProcessInfo.processInfo.environment["CODING_SOUND"].map(FileMicrophone.init) ?? PhoneMicrophone()
         #else
         let mic = PhoneMicrophone()
         #endif
-        let t = Dictation(hosts, mic: mic) { [weak self] in Task { await self?.end(into: d) } }
+        let scribe: any Scribe
+        do { scribe = try Phone.shared.chats.voice.scribe(hosts) } catch { return Phone.shared.say(error.localizedDescription) }
+        let t = Dictation(scribe, mic: mic) { [weak self] in Task { await self?.end(into: d) } }
         talk = t
         Task {
             do { try await t.start() } catch {
@@ -83,6 +76,40 @@ import UniformTypeIdentifiers
     }
 }
 
+/// The model that is spoken to and how much it thinks: always in sight, and changed right where one writes.
+struct Tuning {
+    let model: String
+    var effort = ""
+    var efforts: [(id: String, name: String)] = []
+    var setEffort: (String) -> Void = { _ in }
+    let pickModel: () -> Void
+
+    static func name(_ effort: String) -> String { effort == "xhigh" ? "Extra high" : effort.capitalized }
+    static func all(_ e: [String]) -> [(id: String, name: String)] { e.map { ($0, name($0)) } }
+}
+
+struct TuningChip: View {
+    let tuning: Tuning
+    var body: some View {
+        Menu {
+            Button("Change the model", systemImage: "cpu", action: tuning.pickModel)
+            if !tuning.efforts.isEmpty {
+                Picker("Effort", selection: Binding { tuning.effort } set: { tuning.setEffort($0) }) { ForEach(tuning.efforts, id: \.id) { Text($0.name).tag($0.id) } }.pickerStyle(.inline)
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Text(tuning.model.isEmpty ? "Choose a model" : tuning.model).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                if !tuning.efforts.isEmpty { Text(tuning.efforts.first { $0.id == tuning.effort }?.name ?? "Effort").foregroundStyle(.secondary).lineLimit(1).layoutPriority(1).contentTransition(.opacity) }
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
+            }
+            .font(.footnote).padding(.horizontal, 11).frame(height: 34).background(Color.ink.opacity(0.07), in: .capsule).contentShape(.capsule)
+            .animation(.smooth(duration: 0.25), value: tuning.effort).animation(.smooth(duration: 0.25), value: tuning.model)
+        }
+        .menuOrder(.fixed)
+        .accessibilityLabel("Model and effort").accessibilityValue("\(tuning.model), \(Tuning.name(tuning.effort))")
+    }
+}
+
 struct Composer: View {
     @Environment(Phone.self) private var phone
     @Environment(\.scenePhase) private var scene
@@ -91,8 +118,11 @@ struct Composer: View {
     var busy = false
     var disabled = false
     var photos = true
-    /// The computers that may write down what is said; none, and there is no microphone.
+    /// The computers that may write down what is said, the one in front of the user first.
     var hosts: [Host] = []
+    /// Whether what is said must be forgotten when that one is locked.
+    var guarded = false
+    var tuning: Tuning?
     var talkAtOnce = false
     /// Gets the message at once; when it answers false, the message comes back into the field.
     let send: (Outgoing) async -> Bool
@@ -112,22 +142,32 @@ struct Composer: View {
     var body: some View {
         VStack(spacing: 0) {
             if !draft.images.isEmpty { thumbs }
-            HStack(alignment: .bottom, spacing: 0) {
-                if talk != nil {
-                    round("Discard what was said", "xmark") { voice.cancel() }
-                } else if photos { adder }
-                field
-                if !hosts.isEmpty || talk != nil { microphone }
-                if busy, empty, let stop {
-                    Button(action: stop) { RoundedRectangle(cornerRadius: 3.5).frame(width: 13, height: 13).frame(width: 36, height: 36).background(Color.ink, in: .circle).foregroundStyle(Color.paper) }
-                        .accessibilityLabel("Stop").padding(6)
+            Group {
+                if let tuning {
+                    // The words have the whole width, and everything else a line of its own.
+                    VStack(spacing: 0) {
+                        field.padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 4)
+                        HStack(spacing: 2) {
+                            left
+                            TuningChip(tuning: tuning).disabled(talk != nil).opacity(talk == nil ? 1 : 0.4)
+                            Spacer(minLength: 0)
+                            microphone
+                            action
+                        }
+                        .padding(.leading, 4)
+                    }
                 } else {
-                    Button(action: go) { Image(systemName: "arrow.up").font(.body.weight(.bold)).frame(width: 36, height: 36).background(Color.ink.opacity(empty || disabled ? 0.12 : 1), in: .circle).foregroundStyle(empty || disabled ? Color.ink.opacity(0.4) : Color.paper) }
-                        .accessibilityLabel("Send").disabled(empty || disabled).keyboardShortcut(.return, modifiers: .command).padding(6)
+                    HStack(alignment: .bottom, spacing: 0) {
+                        left
+                        field.padding(.vertical, 13).padding(.leading, photos || talk != nil ? 0 : 18)
+                        microphone
+                        action
+                    }
                 }
             }
             .buttonStyle(.plain)
         }
+        .animation(.smooth(duration: 0.3), value: draft.images.count).animation(.smooth(duration: 0.25), value: talk?.state)
         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 26))
         .padding(.horizontal, 12).padding(.bottom, 8).padding(.top, 6)
         .sensoryFeedback(.impact(weight: .light), trigger: sending)
@@ -145,12 +185,24 @@ struct Composer: View {
         .onChange(of: scene) { _, now in if now == .background { Task { await voice.end(into: draft) } } }
         .onDisappear { Task { await voice.end(into: draft) } }
         // Locked: nothing of it is kept.
-        .onChange(of: hosts.first?.known) { was, known in if was == true, known == false { voice.cancel() } }
+        .onChange(of: hosts.first?.known) { was, known in if guarded, was == true, known == false { voice.cancel() } }
         .task {
             guard talkAtOnce else { return }
             for _ in 0 ..< 50 where disabled { try? await Task.sleep(for: .milliseconds(100)) }
             if !disabled { voice.begin(hosts, into: draft) }
         }
+    }
+
+    /// One button that turns from one thing into the other.
+    private var action: some View {
+        let stops = busy && empty && stop != nil, off = !stops && (empty || disabled)
+        return Button { if stops { stop?() } else { go() } } label: {
+            Image(systemName: stops ? "stop.fill" : "arrow.up").font(stops ? .footnote.weight(.bold) : .body.weight(.bold))
+                .contentTransition(.symbolEffect(.replace.downUp))
+                .frame(width: 36, height: 36).background(Color.ink.opacity(off ? 0.12 : 1), in: .circle).foregroundStyle(off ? Color.ink.opacity(0.4) : Color.paper)
+        }
+        .animation(.smooth(duration: 0.25), value: stops).animation(.smooth(duration: 0.2), value: off)
+        .accessibilityLabel(stops ? "Stop" : "Send").disabled(off).keyboardShortcut(.return, modifiers: .command).padding(6)
     }
 
     private var field: some View {
@@ -165,9 +217,11 @@ struct Composer: View {
             .lineLimit(1 ... 7)
             .focused($focused)
             .disabled(talk != nil)
-            .padding(.vertical, 13)
-            .padding(.leading, photos || talk != nil ? 0 : 18)
             .accessibilityIdentifier("message")
+    }
+
+    @ViewBuilder private var left: some View {
+        if talk != nil { round("Discard what was said", "xmark") { voice.cancel() } } else if photos { adder }
     }
 
     private var adder: some View {
@@ -186,7 +240,7 @@ struct Composer: View {
     }
 
     private func icon(_ name: String) -> some View {
-        Image(systemName: name).font(.title3).foregroundStyle(disabled ? .tertiary : .primary).frame(width: 46, height: 48).contentShape(.rect)
+        Image(systemName: name).font(.title3).foregroundStyle(disabled ? .tertiary : .primary).frame(width: 44, height: 48).contentShape(.rect)
     }
 
     private func round(_ label: String, _ name: String, _ action: @escaping () -> Void) -> some View {

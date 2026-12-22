@@ -1,6 +1,5 @@
-// Talking instead of typing: this phone's microphone, written down by the computer with its own speech-to-text
-// (src/remote/dictation.ts). Everything heard is kept until the end, so that nothing said is lost when the connection
-// breaks in between.
+// Talking instead of typing: this phone's microphone, and somebody who writes down what it hears (Scribes.swift).
+// Everything heard is kept until the end, so that nothing said is lost when a connection breaks in between.
 import AVFAudio
 import Observation
 
@@ -106,132 +105,62 @@ nonisolated func loudness(_ b: AVAudioPCMBuffer) -> Double {
     private(set) var text = ""
     private(set) var level = 0.0
 
-    /// Sent about five times a second; and how much goes into one message when all of it is sent again.
-    private static let piece = 6400, bulk = 1_500_000
-
-    @ObservationIgnored private let hosts: [Host]
+    @ObservationIgnored private let scribe: any Scribe
     @ObservationIgnored private let mic: any Microphone
     @ObservationIgnored private let onEnd: () -> Void
     @ObservationIgnored private var heard = Data()
-    /// How much of it the computer has.
-    @ObservationIgnored private var sent = 0
-    @ObservationIgnored private var host: Host?
-    @ObservationIgnored private var id = 0
-    @ObservationIgnored private var opening: Task<Void, any Error>?
     @ObservationIgnored private var ending: Task<String, any Error>?
     @ObservationIgnored private var over = false
 
-    /// - `hosts`: the computers to try, the one in front of the user first: another one may do it when that cannot
     /// - `onEnd`: it has to end now: the microphone was taken away, or the recording is as long as it may be
-    init(_ hosts: [Host], mic: any Microphone, onEnd: @escaping () -> Void) { (self.hosts, self.mic, self.onEnd) = (hosts, mic, onEnd) }
+    init(_ scribe: any Scribe, mic: any Microphone, onEnd: @escaping () -> Void) { (self.scribe, self.mic, self.onEnd) = (scribe, mic, onEnd) }
 
     func start() async throws {
-        let opening = Task { try await begin(live: true) }
-        self.opening = opening
+        let ready = Task { try await scribe.begin { [weak self] in self?.said($0) } onEnd: { [weak self] in self?.onEnd() } }
         do {
+            // Both at once: what is said while the other side gets ready is not lost.
             try await mic.open({ [weak self] in self?.take($0, $1) }, onEnd: { [weak self] in self?.onEnd() })
-            try await opening.value
+            try await ready.value
         } catch {
             cancel()
             throw error
         }
     }
 
-    private func begin(live: Bool) async throws {
-        var first: (any Error)?
-        for h in host.map({ [$0] }) ?? hosts {
-            do {
-                let r = try await h.request("voiceStart", ["live": .bool(live)])
-                guard let id = r["id"].int else { throw Failure("The computer did not answer.") }
-                if over { return Self.leave(h, id) }
-                (host, self.id, sent) = (h, id, 0)
-                h.onVoice = { [weak self] id, text, done in
-                    guard let self, id == self.id, ending == nil else { return }
-                    self.text = text
-                    if done { onEnd() }
-                }
-                return send(all: false)
-            } catch { first = first ?? error }
-        }
-        throw first ?? Failure("Not connected right now.")
-    }
-
-    private static func leave(_ h: Host, _ id: Int) { Task { try? await h.request("voiceCancel", ["id": .number(Double(id))]) } }
+    private func said(_ t: String) { if ending == nil, !over { text = t } }
 
     private func take(_ pcm: Data, _ level: Double) {
         guard !over, ending == nil, !pcm.isEmpty else { return }
         heard += pcm
         if state == .starting { state = .listening }
         self.level = level
-        send(all: false)
-    }
-
-    /// Send what the computer does not have yet, in pieces worth a message.
-    private func send(all: Bool) {
-        while let host, id != 0, heard.count - sent >= (all ? 1 : Self.piece) {
-            let part = heard.subdata(in: sent ..< min(heard.count, sent + Self.bulk))
-            sent += part.count
-            let id = id
-            Task {
-                do { try await host.request("voiceAudio", ["id": .number(Double(id)), "pcm": .string(part.base64EncodedString())]) } catch {
-                    // Lost with the connection: the end sends everything once more.
-                    if self.id == id { self.id = 0 }
-                }
-            }
-        }
+        scribe.take(pcm)
     }
 
     /// Stop listening; the whole text. Throws when nothing could be written down; `text` is what was shown.
     func finish() async throws -> String {
         if let ending { return try await ending.value }
-        let t = Task { try await end() }
+        let t = Task {
+            mic.close()
+            state = .finishing
+            defer { gone() }
+            return heard.isEmpty || over ? "" : try await scribe.finish(heard)
+        }
         ending = t
         return try await t.value
-    }
-
-    private func end() async throws -> String {
-        mic.close()
-        state = .finishing
-        defer { gone() }
-        _ = try? await opening?.value
-        if heard.isEmpty || over { return "" }
-        if id != 0, let host {
-            send(all: true)
-            // The pieces are on their way before the end is said.
-            await Task.yield()
-            do { return try await stop(host) } catch {
-                // The computer said why: once more would not help. Unless the dictation went with the connection.
-                let said = error.localizedDescription
-                if id != 0, host.phase == .ready, !["is over", "did not answer", "connection was lost"].contains(where: said.contains) { throw error }
-            }
-        }
-        for _ in 0 ..< 100 where !over && host?.phase != .ready && host?.known == true { try? await Task.sleep(for: .milliseconds(200)) }
-        if over { return "" }
-        id = 0
-        try await begin(live: false)
-        guard let host else { throw Failure("Not connected right now.") }
-        send(all: true)
-        await Task.yield()
-        return try await stop(host)
-    }
-
-    private func stop(_ host: Host) async throws -> String {
-        try await host.request("voiceStop", ["id": .number(Double(id))])["text"].string ?? ""
     }
 
     /// Forget everything said.
     func cancel() {
         guard !over else { return }
-        let (host, id) = (host, id)
         gone()
         text = ""
-        if let host, id != 0 { Self.leave(host, id) }
+        scribe.cancel()
     }
 
     private func gone() {
         over = true
         mic.close()
         heard = Data()
-        host?.onVoice = nil
     }
 }

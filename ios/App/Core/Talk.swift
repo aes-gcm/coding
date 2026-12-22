@@ -61,6 +61,9 @@ extension Draft {
     var cwd = ""
     var model = ""
     var name = ""
+    /// Empty: as it is set on the computer. One of the computer's words (src/core/types.ts).
+    var effort = ""
+    static let efforts = ["off", "low", "medium", "high", "xhigh", "max"]
     /// The microphone is on from the start.
     var talkAtOnce = false
 
@@ -117,10 +120,15 @@ extension Draft {
         return arrived ? nil : sent.message
     }
 
-    /// It is working, and nothing in the conversation shows it.
-    var quiet: Bool {
-        guard let s = state, s.busy, s.asks.isEmpty else { return false }
-        return !entries.suffix(12).contains { $0.item.going }
+    /// What it is doing, when nothing in the conversation shows it.
+    var quietly: String? {
+        guard let s = state, s.busy, s.asks.isEmpty, !entries.suffix(12).contains(where: \.item.going) else { return nil }
+        return switch s.phase {
+        case "compacting": "Compacting the conversation"
+        case "retrying": "Trying again"
+        case "running": "Working"
+        default: "Thinking"
+        }
     }
 
     func forget() {
@@ -133,15 +141,16 @@ extension Draft {
         guard isNew, h !== host else { return }
         host = h
         // The other computer has other folders and models.
-        (cwd, model) = ("", "")
+        (cwd, model, effort) = ("", "", "")
     }
 
     // ---- a new one ------------------------------------------------------------------------------
 
     var startFolder: String { cwd.isEmpty ? host.folders.map { $0.recent.first ?? $0.home } ?? "" : cwd }
     var startModel: Model? {
-        let ref = model.isEmpty ? host.models?.current : model
-        return host.models?.all.first { $0.id == ref } ?? (model.isEmpty ? host.models?.all.first : nil)
+        let usual = isNew ? host.models?.current : listed?.model
+        let ref = model.isEmpty ? usual : model
+        return host.models?.all.first { $0.id == ref } ?? (model.isEmpty && isNew ? host.models?.all.first : nil)
     }
 
     // ---- what is shown -----------------------------------------------------------------------------
@@ -152,6 +161,7 @@ extension Draft {
         switch place {
         case .new: await Phone.shared.attempt { try await host.prepare() }
         case .chat(let id):
+            if host.models == nil { Task { try? await host.prepare() } }
             guard saved == nil, let r = await Phone.shared.attempt({ try await host.request("chat", ["id": .string(id)]) }), host.known else { return }
             saved = Saved(title: r["title"].string ?? "Chat", cwd: r["cwd"].string ?? "", start: r["start"].int ?? 0, entries: r["items"].array.compactMap(Item.init).map(Entry.init))
         case .session(let sid):
@@ -212,14 +222,18 @@ extension Draft {
         guard !opening else { return false }
         opening = true
         defer { opening = false }
-        var p = m.json
+        // How much it may think can be said only to an open session: then the message follows by itself.
+        let later = !effort.isEmpty && !m.isEmpty
+        var p = later ? [:] : m.json
         switch place {
         case .new:
             p["cwd"] = .string(startFolder)
             if !model.isEmpty, model != host.models?.current { p["model"] = .string(model) }
             let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
             if !n.isEmpty { p["name"] = .string(n) }
-        case .chat(let id): p["chat"] = .string(id)
+        case .chat(let id):
+            p["chat"] = .string(id)
+            if !model.isEmpty { p["model"] = .string(model) }
         case .session: return false
         }
         guard let r = await Phone.shared.attempt({ try await host.request("open", .object(p), seconds: 90) }), let sid = r["sid"].string else {
@@ -229,6 +243,16 @@ extension Draft {
         // With its conversation here already, one turns into the other without a gap.
         try? await host.watch(sid)
         for _ in 0 ..< 60 where host.mirrors[sid] == nil && host.phase == .ready { try? await Task.sleep(for: .milliseconds(50)) }
+        // A model without this setting says so; it goes on as it is.
+        if !effort.isEmpty { _ = try? await host.session(sid, "effort", ["effort": .string(effort)]) }
+        if later {
+            let key = JSON.string(UUID().uuidString)
+            if await Phone.shared.attempt({ try await host.session(sid, "submit", .object(m.json.merging(["key": key]) { $1 })) }) == nil {
+                // The window is open; what was written waits in its field.
+                Phone.shared.draft(sid).putBack(m)
+                sent = nil
+            }
+        }
         guard onScreen else {
             host.unwatch(sid)
             return true

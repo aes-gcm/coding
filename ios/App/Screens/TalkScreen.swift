@@ -6,8 +6,10 @@ struct TalkScreen: View {
     let talk: Talk
     @State var sheet: Sheet?
     @State var deleting = false
+    @State var steps: Shown?
 
-    enum Sheet: String, Identifiable { case folder, model, more, session; var id: String { rawValue } }
+    struct Shown: Identifiable { let id: String }
+    enum Sheet: String, Identifiable { case folder, model, more, session, sessionModel; var id: String { rawValue } }
     private struct Key: Equatable { let ready: Bool, place: Talk.Place, control: Bool? , host: String }
 
     private var host: Host { talk.host }
@@ -23,10 +25,14 @@ struct TalkScreen: View {
         .toolbar { bar }
         .task(id: Key(ready: ready, place: talk.place, control: talk.summary?.control, host: host.id)) { await talk.load() }
         .onDisappear { talk.leave() }
+        .sheet(item: $steps) { StepsSheet(talk: talk, first: $0.id) }
+        // A panel shows what the computer told: it goes when that is locked.
+        .onChange(of: host.known) { _, known in if !known { (sheet, steps) = (nil, nil) } }
         .sheet(item: $sheet) { s in
             switch s {
             case .folder: FolderSheet(talk: talk)
             case .model: CodeModelSheet(models: host.models?.all ?? [], chosen: talk.startModel?.id) { talk.model = $0 }
+            case .sessionModel: SessionModelSheet(talk: talk)
             case .more: NewSheet(talk: talk)
             case .session: SessionSheet(talk: talk)
             }
@@ -53,6 +59,7 @@ struct TalkScreen: View {
                     } else { subtitle }
                 }
                 .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                .contentTransition(.opacity).animation(.smooth(duration: 0.3), value: talk.state?.busy).animation(.smooth(duration: 0.3), value: host.status)
             }
             .frame(maxWidth: 220)
         }
@@ -92,9 +99,14 @@ struct TalkScreen: View {
                 }
                 .frame(maxWidth: .infinity).padding(.top, 130).padding(.horizontal, 30)
             }
-            ForEach(talk.entries) { EntryView(entry: $0, talk: talk) }
+            let passages = Passage.all(talk.entries)
+            ForEach(passages) { p in
+                if p.steps {
+                    StepsLine(entries: p.entries, live: p.id == passages.last?.id && talk.state?.busy == true) { steps = Shown(id: p.id) }.transition(.opacity)
+                } else if let e = p.entries.first { EntryView(entry: e, talk: talk) }
+            }
             if let m = talk.mirror, m.entries.isEmpty, talk.echo == nil { Text("A new chat in \(shortPath(talk.folder))").font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 150) }
-            if let e = talk.echo { Bubble(text: e.text, images: e.images.compactMap { UIImage(data: $0.jpeg) }) }
+            if let e = talk.echo { Bubble(text: e.text, images: e.images.compactMap { UIImage(data: $0.jpeg) }).transition(.opacity) }
             if talk.opening { Opening(name: host.name) }
             if let s = talk.state {
                 if !s.queued.isEmpty { Queued(messages: s.queued.map { ($0, []) }, note: "Queued: the agent reads it at its next step") { Task { await talk.sendNow() } } back: { Task { await talk.unqueue() } } }
@@ -108,7 +120,7 @@ struct TalkScreen: View {
                 }
                 if !s.todos.isEmpty { Todos(todos: s.todos) }
                 // Always there, so that nothing moves when it lights up.
-                Pulse().opacity(talk.quiet ? 1 : 0).accessibilityHidden(!talk.quiet)
+                Going(what: talk.quietly ?? "Thinking").opacity(talk.quietly == nil ? 0 : 1).animation(.smooth(duration: 0.3), value: talk.quietly == nil).accessibilityHidden(talk.quietly == nil)
             }
             if !talk.here { ProgressView().frame(maxWidth: .infinity).padding(.top, 180) }
         } dock: { dock }
@@ -127,15 +139,23 @@ struct TalkScreen: View {
                 }
                 .padding(16)
             } else if let a = talk.ask {
-                if let w = a.inWords { Composer(draft: phone.draft("ask-\(a.id)"), placeholder: w.placeholder, photos: false, hosts: voices) { await talk.answer(a, w.value($0.text)) }.id(a.id) }
+                if let w = a.inWords { Composer(draft: phone.draft("ask-\(a.id)"), placeholder: w.placeholder, photos: false, hosts: voices, guarded: true) { await talk.answer(a, w.value($0.text)) }.id(a.id) }
             } else {
                 if talk.isNew, !talk.opening { chips }
-                Composer(draft: phone.draft(talk.draftId), placeholder: placeholder, busy: talk.state?.busy == true, disabled: !ready || talk.opening || (talk.isNew ? talk.startFolder.isEmpty : !talk.here), hosts: voices, talkAtOnce: talk.talkAtOnce) { await talk.send($0) } stop: { Task { await talk.interrupt() } }
+                Composer(draft: phone.draft(talk.draftId), placeholder: placeholder, busy: talk.state?.busy == true, disabled: !ready || talk.opening || (talk.isNew ? talk.startFolder.isEmpty : !talk.here), hosts: voices, guarded: true, tuning: tuning, talkAtOnce: talk.talkAtOnce) { await talk.send($0) } stop: { Task { await talk.interrupt() } }
             }
         }
-        .animation(.snappy(duration: 0.35), value: talk.ask?.id)
+        .animation(.smooth(duration: 0.4), value: talk.ask?.id).animation(.smooth(duration: 0.3), value: talk.isNew)
     }
 
+    private var tuning: Tuning {
+        if let s = talk.state {
+            // "Group › Name": the name says enough here.
+            return Tuning(model: s.model.components(separatedBy: " › ").last ?? s.model, effort: s.effort, efforts: Tuning.all(s.efforts),
+                          setEffort: { e in if let sid = talk.sid { Task { await phone.attempt { try await host.session(sid, "effort", ["effort": .string(e)]) } } } }, pickModel: { sheet = .sessionModel })
+        }
+        return Tuning(model: talk.startModel?.name ?? "Model", effort: talk.effort, efforts: [("", "Usual effort")] + Tuning.all(Talk.efforts), setEffort: { talk.effort = $0 }, pickModel: { sheet = .model })
+    }
     private var voices: [Host] { [host] + phone.hosts.filter { $0 !== host && $0.phase == .ready } }
     private var placeholder: String {
         switch talk.place {
@@ -148,7 +168,6 @@ struct TalkScreen: View {
     private var chips: some View {
         HStack(spacing: 8) {
             chip("Folder", "folder", folderName(talk.startFolder, home: host.folders?.home), host.folders != nil) { sheet = .folder }
-            chip("Model", "sparkle", talk.startModel?.name ?? "", host.models != nil) { sheet = .model }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 14).padding(.top, 8)
@@ -255,6 +274,31 @@ struct CodeModelSheet: View {
     }
 }
 
+/// Another model for an open session.
+private struct SessionModelSheet: View {
+    @Environment(Phone.self) private var phone
+    @Environment(\.dismiss) private var dismiss
+    let talk: Talk
+    @State var models: [Model]?
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                if let models {
+                    ModelList(models: models, chosen: talk.state?.modelRef) { ref in
+                        if let sid = talk.sid { Task { await phone.attempt { try await talk.host.session(sid, "model", ["ref": .string(ref)]) } } }
+                        dismiss()
+                    }
+                } else { ProgressView().navigationTitle("Model").navigationBarTitleDisplayMode(.inline) }
+            }
+            .animation(.smooth(duration: 0.25), value: models == nil)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } }
+        }
+        .toasts()
+        .presentationDetents([.medium, .large])
+        .task { if let sid = talk.sid { models = await phone.attempt { try await talk.host.session(sid, "models") }?.array.compactMap(Model.init) ?? [] } }
+    }
+}
+
 private struct ModelList: View {
     let models: [Model]
     let chosen: String?
@@ -354,7 +398,6 @@ private struct SessionSheet: View {
     @Environment(\.dismiss) private var dismiss
     let talk: Talk
     @State var title = ""
-    @State var models: [Model]?
 
     private static let modes = [("auto", "Autonomous", "Never asks"), ("ask", "Ask", "Asks before changes and commands"), ("edits", "Edits", "Edits files freely, asks for commands"), ("plan", "Plan", "Reads and plans, changes nothing")]
 
@@ -368,15 +411,6 @@ private struct SessionSheet: View {
                         TextField("Title", text: $title).submitLabel(.done).onSubmit(rename)
                     }
                     SwiftUI.Section {
-                        NavigationLink {
-                            ModelList(models: models ?? [], chosen: s.modelRef) {
-                                ask("model", ["ref": .string($0)])
-                                dismiss()
-                            }
-                        } label: { LabeledContent("Model", value: s.model) }.disabled(models == nil)
-                        if !s.efforts.isEmpty {
-                            Picker("Effort", selection: Binding { s.effort } set: { ask("effort", ["effort": .string($0)]) }) { ForEach(s.efforts, id: \.self) { Text($0.capitalized).tag($0) } }
-                        }
                         LabeledContent("Folder") { Text(verbatim: nicePath(s.cwd, home: talk.host.folders?.home)).lineLimit(1).truncationMode(.head) }
                         LabeledContent("Context", value: "\(min(100, Int((s.used / s.limit * 100).rounded())))% of \(Int((s.limit / 1000).rounded()))K")
                     }
@@ -403,7 +437,6 @@ private struct SessionSheet: View {
         .toasts()
         .presentationDetents([.medium, .large])
         .onAppear { title = talk.title }
-        .task { if let sid = talk.sid { models = await phone.attempt { try await talk.host.session(sid, "models") }?.array.compactMap(Model.init) } }
         .onDisappear(perform: rename)
     }
 

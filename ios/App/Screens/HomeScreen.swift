@@ -12,10 +12,11 @@ struct HomeScreen: View {
         @Bindable var phone = phone
         ZStack {
             switch phone.half {
-            case .chat: ChatList(query: query.trimmingCharacters(in: .whitespaces))
-            case .code: CodeList(query: query.trimmingCharacters(in: .whitespaces))
+            case .chat: ChatList(query: query.trimmingCharacters(in: .whitespaces)).transition(.opacity)
+            case .code: CodeList(query: query.trimmingCharacters(in: .whitespaces)).transition(.opacity)
             }
         }
+        .animation(.smooth(duration: 0.28), value: phone.half)
         .background(Color.paper)
         .searchable(text: $query, prompt: phone.half == .chat ? "Search chats" : "Search \(phone.here?.name ?? "chats")")
         .searchToolbarBehavior(.minimize)
@@ -137,7 +138,7 @@ struct CodeList: View {
         if phone.fresh {
             if phone.loaded { LinkView(first: true).navigationTitle("").navigationBarTitleDisplayMode(.inline) } else { Color.clear }
         } else if let h = phone.here {
-            Computer(host: h, query: query).id(h.id)
+            Computer(host: h, query: query).id(h.id).transition(.opacity)
                 .navigationTitle(phone.hosts.count == 1 ? h.name : "").navigationSubtitle(phone.hosts.count == 1 ? h.status.text : "")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -162,9 +163,10 @@ private struct Computers: View {
                     Button { withAnimation(.snappy(duration: 0.28)) { phone.choose(h.id) } } label: {
                         VStack(spacing: 1) {
                             Text(h.name).font(.subheadline.weight(.semibold)).foregroundStyle(on ? .primary : .secondary)
-                            Text(s.text).font(.caption2.weight(s.needs > 0 ? .bold : .regular)).foregroundStyle(s.needs > 0 ? AnyShapeStyle(Color.paper) : AnyShapeStyle(.secondary))
+                            Text(s.text).contentTransition(.opacity).font(.caption2.weight(s.needs > 0 ? .bold : .regular)).foregroundStyle(s.needs > 0 ? AnyShapeStyle(Color.paper) : AnyShapeStyle(.secondary))
                                 .padding(.horizontal, 6).background { if s.needs > 0 { Capsule().fill(Color.ink) } }
                         }
+                        .animation(.smooth(duration: 0.3), value: s)
                         .lineLimit(1).padding(.horizontal, 10)
                         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 42)
                         .containerRelativeFrame(.horizontal) { w, _ in max(118, (w - 6) / CGFloat(phone.hosts.count)) }
@@ -193,7 +195,7 @@ private struct Computer: View {
     private var key: String { "\(host.phase == .ready)" + host.sessions.map { "\($0.id)\($0.busy)\($0.title)" }.joined() }
 
     var body: some View {
-        Group {
+        ZStack {
             if !host.known || [.off, .locked, .refused].contains(host.phase) {
                 if host.phase == .connecting, !host.slow { Color.clear } else { Away(host: host) }
             } else if !query.isEmpty, let found {
@@ -201,6 +203,7 @@ private struct Computer: View {
                 if shown.isEmpty { Notice(icon: "magnifyingglass", title: "Nothing found") {} } else { List { ForEach(shown) { row($0) } }.listStyle(.plain) }
             } else { list }
         }
+        .animation(.smooth(duration: 0.3), value: host.known).animation(.smooth(duration: 0.3), value: host.phase)
         .task(id: key) { if host.phase == .ready { await host.refreshChats() } }
         .task(id: host.phase == .ready) { if host.phase == .ready, host.folders == nil { try? await host.prepare() } }
         .task(id: query) {
@@ -231,7 +234,7 @@ private struct Computer: View {
             }
         }
         .listStyle(.plain)
-        .animation(.snappy, value: open.map(\.id))
+        .animation(.smooth(duration: 0.35), value: open.map(\.id)).animation(.smooth(duration: 0.3), value: chats == nil)
     }
 
     private func session(_ s: SessionSummary, first: Bool, last: Bool) -> some View {

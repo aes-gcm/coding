@@ -10,38 +10,35 @@ struct ChatScreen: View {
     @State var title = ""
 
     private var chats: Chats { phone.chats }
+    private var tuning: Tuning {
+        Tuning(model: chats.choice(chat).map { shortModel($0.model) } ?? "", effort: chats.thinking.rawValue, efforts: Provider.Thinking.allCases.map { ($0.rawValue, $0.name) },
+               setEffort: { if let t = Provider.Thinking(rawValue: $0) { chats.thinking = t } }, pickModel: { choosing = true })
+    }
     private func back(_ m: Outgoing?) { if let m { phone.draft(chat.id).putBack(m) } }
 
     var body: some View {
         Thread(sends: chat.sends) {
-            if chat.messages.isEmpty { Mark(size: 7).foregroundStyle(.tertiary).frame(maxWidth: .infinity).padding(.top, 150) }
-            ForEach(chat.messages) { MessageView(message: $0, chat: chat) }
+            if chat.messages.isEmpty {
+                VStack(spacing: 18) {
+                    Mark(size: 7).foregroundStyle(.tertiary)
+                    Text("What is on your mind?").font(.title3.weight(.semibold)).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity).padding(.top, 130).transition(.opacity)
+            }
+            ForEach(chat.messages) { MessageView(message: $0, chat: chat).transition(.opacity) }
             if !chat.queued.isEmpty {
                 Queued(messages: chat.queued.map { ($0.text, $0.images.compactMap { UIImage(data: $0.jpeg) }) }, note: "Queued: goes when the answer is done") { chats.sendNow(chat) } back: { back(chats.takeBack(chat)) }
             }
         } dock: {
             Composer(draft: phone.draft(chat.id), placeholder: "Message", busy: chat.busy, disabled: chats.choice(chat) == nil,
-                     // A computer writes down what is said; without one there is the keyboard's own microphone.
-                     hosts: phone.hosts) { chats.send($0, to: chat) } stop: { back(chats.interrupt(chat)) }
+                     hosts: phone.hosts, tuning: tuning) { chats.send($0, to: chat) } stop: { back(chats.interrupt(chat)) }
         }
+        .animation(.smooth(duration: 0.3), value: chat.messages.count)
+        .animation(.smooth(duration: 0.3), value: chat.queued.count)
         .background(Color.paper)
         .navigationBarTitleDisplayMode(.inline)
         .navigationTitle(chat.title)
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                Button { choosing = true } label: {
-                    VStack(spacing: 1) {
-                        Text(chat.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                        HStack(spacing: 3) {
-                            Text(chats.choice(chat).map { shortModel($0.model) } ?? "Choose a model").lineLimit(1)
-                            Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
-                        }
-                        .font(.caption).foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: 210).contentShape(.rect)
-                }
-                .buttonStyle(.plain).accessibilityHint("Choose the model")
-            }
             ToolbarItem(placement: .topBarTrailing) {
                 if chat.messages.isEmpty { EmptyView() } else {
                     Menu("More", systemImage: "ellipsis") {
@@ -97,17 +94,22 @@ private struct MessageView: View {
                 .sheet(isPresented: $selecting) { SelectText(text: message.text) }
         } else {
             VStack(alignment: .leading, spacing: 10) {
-                if !message.thinking.isEmpty { ThinkingView(text: message.thinking, since: message.live && message.text.isEmpty ? message.date : nil, seconds: message.seconds) }
-                if !message.text.isEmpty { MarkdownView(text: message.text).equatable().copyable(message.text) } else if message.live, message.thinking.isEmpty { Pulse() }
+                // From the first moment, whether the model shows its thoughts or not.
+                if !message.thinking.isEmpty || (message.live && message.text.isEmpty) {
+                    ThinkingView(text: message.thinking, since: message.live && message.text.isEmpty ? message.date : nil, seconds: message.seconds).transition(.opacity)
+                }
+                if !message.text.isEmpty { Flow(message.text, live: message.live) { MarkdownView(text: $0).equatable() }.copyable(message.text).transition(.opacity.animation(.easeOut(duration: 0.25).delay(message.thinking.isEmpty ? 0 : 0.18))) }
                 if let e = message.error { Text(e).font(.subheadline).foregroundStyle(Color.bad) }
                 if !message.live {
                     HStack(spacing: 4) {
                         if !message.text.isEmpty { button("Copy", "square.on.square") { copy(message.text) } }
                         if message.id == chat.messages.last?.id { button("Answer again", "arrow.clockwise") { phone.chats.reply(in: chat) } }
                     }
-                    .padding(.leading, -10)
+                    .padding(.leading, -10).transition(.opacity)
                 }
             }
+            .animation(.smooth(duration: 0.35), value: message.live)
+            .animation(.smooth(duration: 0.35), value: message.text.isEmpty)
         }
     }
 
@@ -128,7 +130,7 @@ struct ModelSheet: View {
         NavigationStack {
             List {
                 ForEach(phone.chats.providers) { p in
-                    let models = p.models.filter { query.isEmpty || $0.localizedCaseInsensitiveContains(query) }
+                    let models = p.all.filter { query.isEmpty || $0.localizedCaseInsensitiveContains(query) }
                     if !models.isEmpty {
                         SwiftUI.Section(p.name) {
                             ForEach(models, id: \.self) { m in
@@ -140,6 +142,21 @@ struct ModelSheet: View {
                         }
                     }
                 }
+                let name = query.trimmingCharacters(in: .whitespaces)
+                if !name.isEmpty {
+                    // One that the service does not list.
+                    SwiftUI.Section {
+                        ForEach(phone.chats.providers.filter { !$0.all.contains(name) }) { p in
+                            Button {
+                                var p = p
+                                p.add(name)
+                                phone.chats.put(p)
+                                phone.chats.choose(p, name, for: chat)
+                                dismiss()
+                            } label: { Label("Use \"\(name)\" from \(p.name)", systemImage: "plus") }
+                        }
+                    } footer: { Text("For a model that is not in the list: write its name exactly as the service does.") }
+                }
                 SwiftUI.Section {
                     Button("Manage services") {
                         dismiss()
@@ -147,7 +164,8 @@ struct ModelSheet: View {
                     }
                 }
             }
-            .searchable(text: $query, prompt: "Search models")
+            .searchable(text: $query, prompt: "Search, or write a model's name")
+            .textInputAutocapitalization(.never).autocorrectionDisabled()
             .navigationTitle("Model").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } }
         }

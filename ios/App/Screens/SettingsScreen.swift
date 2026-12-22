@@ -8,15 +8,19 @@ struct SettingsScreen: View {
         @Bindable var chats = phone.chats
         Form {
             SwiftUI.Section("Chat") {
-                NavigationLink(value: Route.providers) { LabeledContent("Services", value: chats.providers.isEmpty ? "None yet" : chats.providers.map(\.name).joined(separator: ", ")).lineLimit(1) }
-                NavigationLink("Instructions") {
+                NavigationLink(value: Route.providers) { row("Services", "key", chats.providers.isEmpty ? "None yet" : chats.providers.map(\.name).joined(separator: ", ")) }
+                NavigationLink {
                     Form { SwiftUI.Section { TextField("Nothing", text: $chats.instructions, axis: .vertical).lineLimit(6 ... 30) } footer: { Text("Sent along with every chat: what the model should know about you, and how it should answer.") } }
+                        .scrollDismissesKeyboard(.interactively)
                         .navigationTitle("Instructions").navigationBarTitleDisplayMode(.inline)
-                }
+                } label: { row("Instructions", "text.quote", chats.instructions.isEmpty ? "None" : "") }
+            }
+            SwiftUI.Section("Chat and Code") {
+                NavigationLink(value: Route.voice) { row("Voice", "mic", chats.voice.service.name) }
             }
             SwiftUI.Section("Code") {
-                ForEach(phone.hosts) { h in NavigationLink(value: Route.computer(h.id)) { LabeledContent(h.name, value: h.status.text) } }
-                NavigationLink("Add a computer", value: Route.link)
+                ForEach(phone.hosts) { h in NavigationLink(value: Route.computer(h.id)) { row(h.name, "desktopcomputer", h.status.text) } }
+                NavigationLink(value: Route.link) { row("Add a computer", "plus", "") }
             }
             if !phone.fresh {
                 SwiftUI.Section {
@@ -29,6 +33,73 @@ struct SettingsScreen: View {
             SwiftUI.Section { LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") } footer: { Text("Your chats are only on this phone. The Files app shows them under On My iPhone, coding: copy them from there before you remove the app.") }
         }
         .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func row(_ name: String, _ icon: String, _ value: String) -> some View {
+        LabeledContent { Text(value).lineLimit(1).contentTransition(.opacity) } label: { Label { Text(name) } icon: { Image(systemName: icon).foregroundStyle(Color.ink) } }
+    }
+}
+
+/// Who writes down what is said, and a place to try it.
+struct VoiceScreen: View {
+    @Environment(Phone.self) private var phone
+    @State var languages: [Locale] = []
+    @State var trial = Draft()
+
+    var body: some View {
+        @Bindable var chats = phone.chats
+        let service = chats.voice.service
+        Form {
+            SwiftUI.Section {
+                ForEach(VoiceSettings.Service.allCases, id: \.self) { s in Button { withAnimation(.smooth(duration: 0.3)) { chats.voice.service = s } } label: { Chosen(title: s.name, sub: s.about, on: service == s) } }
+            } header: { Text("Who writes it down") }
+            if service == .elevenlabs {
+                SwiftUI.Section { KeyField(key: $chats.voice.elevenKey) } header: { Text("ElevenLabs") } footer: { Text("From elevenlabs.io, API keys. It does not work from every country; a VPN helps then.") }
+            }
+            if service == .openai {
+                SwiftUI.Section {
+                    TextField("Address", text: $chats.voice.openaiAddress).keyboardType(.URL)
+                    KeyField(key: $chats.voice.openaiKey)
+                    TextField("Model (the newest, if empty)", text: $chats.voice.openaiModel)
+                } header: { Text("Speech service") } footer: { Text("OpenAI, or a service with the same request, such as Groq: https://api.groq.com/openai/v1 with whisper-large-v3.") }
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+            }
+            if service != .computer {
+                SwiftUI.Section {
+                    Picker("Language", selection: $chats.voice.language) {
+                        Text("Automatic").tag("")
+                        ForEach(languages, id: \.identifier) { l in Text(Locale.current.localizedString(forIdentifier: l.identifier) ?? l.identifier).tag(l.identifier(.bcp47)) }
+                    }
+                } footer: { Text(service == .elevenlabs || service == .openai ? "The service hears by itself which language it is; choosing one makes it surer." : "This iPhone takes the language of your keyboard, unless you choose one.") }
+            }
+            SwiftUI.Section("Try it") {
+                Composer(draft: trial, placeholder: "Tap the microphone and say something", photos: false, hosts: phone.hosts) { _ in true }
+                    .listRowInsets(.init()).listRowBackground(Color.clear)
+            }
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .navigationTitle("Voice").navigationBarTitleDisplayMode(.inline)
+        .task { languages = await PhoneScribe.languages() }
+    }
+}
+
+/// A key: seen while it is written, and only its end afterwards. Not a password field: iOS would offer to keep it as one.
+struct KeyField: View {
+    @Binding var key: String
+    @State var writing: Bool
+
+    init(key: Binding<String>) {
+        _key = key
+        _writing = State(initialValue: key.wrappedValue.isEmpty)
+    }
+
+    var body: some View {
+        if writing { TextField("Key", text: $key).font(.system(.body, design: .monospaced)).keyboardType(.asciiCapable).textInputAutocapitalization(.never).autocorrectionDisabled() } else {
+            LabeledContent("Key") {
+                Text(verbatim: "…\(key.suffix(4))").font(.system(.body, design: .monospaced))
+                Button("Change") { (key, writing) = ("", true) }.buttonStyle(.borderless).fontWeight(.semibold)
+            }
+        }
     }
 }
 
@@ -111,7 +182,7 @@ struct ProvidersScreen: View {
     var body: some View {
         Form {
             if !phone.chats.providers.isEmpty {
-                SwiftUI.Section { ForEach(phone.chats.providers) { p in Button { editing = p } label: { LabeledContent(p.name, value: "\(p.models.count) models").contentShape(.rect) }.foregroundStyle(Color.ink) } }
+                SwiftUI.Section { ForEach(phone.chats.providers) { p in Button { editing = p } label: { LabeledContent(p.name, value: "\(p.all.count) \(p.all.count == 1 ? "model" : "models")").contentShape(.rect) }.foregroundStyle(Color.ink) } }
             }
             SwiftUI.Section {
                 ForEach(Provider.known.filter { k in !phone.chats.providers.contains { $0.id == k.id } }) { p in Button(p.name) { editing = p } }
@@ -131,15 +202,6 @@ private struct ProviderSheet: View {
     @State var busy = false
     @State var error = ""
     @State var model = ""
-    /// The key is being written; one that is there already is not shown.
-    @State var key: Bool
-
-    init(provider: Provider, new: Bool) {
-        self.new = new
-        _provider = State(initialValue: provider)
-        _key = State(initialValue: provider.key.isEmpty)
-    }
-
     private var known: Bool { Provider.known.contains { $0.id == provider.id } }
     private var complete: Bool { !provider.address.trimmingCharacters(in: .whitespaces).isEmpty }
 
@@ -155,18 +217,24 @@ private struct ProviderSheet: View {
                             Text("Anthropic").tag(Provider.Format.anthropic)
                         }
                     }
-                    // Not a password field: iOS would offer to keep it as one.
-                    if key { TextField("Key", text: $provider.key).font(.system(.body, design: .monospaced)).keyboardType(.asciiCapable) } else {
-                        LabeledContent("Key") {
-                            Text(verbatim: "…\(provider.key.suffix(4))").font(.system(.body, design: .monospaced))
-                            Button("Change") { (provider.key, key) = ("", true) }.buttonStyle(.borderless).fontWeight(.semibold)
-                        }
-                    }
+                    KeyField(key: $provider.key)
                 } footer: { if !error.isEmpty { Text(error).foregroundStyle(Color.bad) } else if !known { Text("Nearly every service speaks like OpenAI. A program on your own network works too, without a key.") } }
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
-                if !error.isEmpty {
-                    SwiftUI.Section { TextField("Name of a model", text: $model).textInputAutocapitalization(.never).autocorrectionDisabled() } footer: { Text("If the service does not list its models, write the name of one.") }
-                }
+                SwiftUI.Section {
+                    ForEach(provider.own ?? [], id: \.self) { m in
+                        HStack {
+                            Text(verbatim: m)
+                            Spacer()
+                            Button("Remove", systemImage: "minus.circle") { withAnimation { provider.own?.removeAll { $0 == m } } }.labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.secondary)
+                        }
+                    }
+                    HStack {
+                        TextField("Add a model by its name", text: $model).submitLabel(.done).onSubmit(add)
+                        if !model.trimmingCharacters(in: .whitespaces).isEmpty { Button("Add", action: add).buttonStyle(.borderless).fontWeight(.semibold) }
+                    }
+                    if !provider.models.isEmpty { LabeledContent("From the service", value: "\(provider.models.count)") }
+                } header: { Text("Models") } footer: { Text("The service is asked for its models when you save. Write names yourself if it does not list them, or if one is missing.") }
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
                 if !new { SwiftUI.Section { Sure(label: "Remove this service", question: "Remove \(provider.name)? Its key is deleted; the chats stay.", yes: "Remove") { phone.chats.remove(provider); dismiss() } } }
             }
             .disabled(busy)
@@ -178,7 +246,14 @@ private struct ProviderSheet: View {
         }
     }
 
+    private func add() {
+        withAnimation { _ = provider.add(model) }
+        model = ""
+    }
+
     private func save() {
+        // Written, and "Add" not tapped.
+        add()
         busy = true
         Task {
             defer { busy = false }
@@ -186,11 +261,11 @@ private struct ProviderSheet: View {
             do {
                 let host = try p.url("models").host() ?? ""
                 if p.name.trimmingCharacters(in: .whitespaces).isEmpty { p.name = host }
-                let m = model.trimmingCharacters(in: .whitespaces)
-                if m.isEmpty { p.models = try await p.ask() } else if !p.models.contains(m) { p.models.insert(m, at: 0) }
+                // Without a list the names written by hand have to do.
+                do { p.models = try await p.ask() } catch { if p.all.isEmpty { throw error } }
                 let first = phone.chats.providers.isEmpty
                 phone.chats.put(p)
-                phone.say("\(p.name): \(p.models.count) \(p.models.count == 1 ? "model" : "models")")
+                phone.say("\(p.name): \(p.all.count) \(p.all.count == 1 ? "model" : "models")")
                 dismiss()
                 // What it was added for.
                 if first { phone.newChat() }

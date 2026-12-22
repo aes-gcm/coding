@@ -26,8 +26,11 @@ targets:
         UILaunchScreen: { UIColorName: Paper }
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         ITSAppUsesNonExemptEncryption: false
+        # 120 pictures a second where the screen can.
+        CADisableMinimumFrameDurationOnPhone: true
         NSCameraUsageDescription: To scan the code of a computer, and to take photos for a message.
         NSMicrophoneUsageDescription: To write down what you say.
+        NSSpeechRecognitionUsageDescription: To write down what you say.
         NSFaceIDUsageDescription: To make sure that it is you before your computers are opened.
         NSLocalNetworkUsageDescription: To reach a service on your own network that you have added.
         # Plain http only within the own network, for a model that runs there.

@@ -35,6 +35,7 @@ struct RootView: View {
                     case .talk(let t): TalkScreen(talk: t)
                     case .settings: SettingsScreen()
                     case .providers: ProvidersScreen()
+                    case .voice: VoiceScreen()
                     case .computer(let id): if let h = phone.host(id) { ComputerScreen(host: h) }
                     case .link: LinkScreen()
                     }

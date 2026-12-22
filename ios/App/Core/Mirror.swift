@@ -2,14 +2,19 @@
 // is being written draws one entry again and not the conversation.
 import Foundation
 import Observation
+import SwiftUI
 
 @Observable final class Entry: Identifiable {
     let id: String
+    /// Never changes, so asking for it does not make a view wait for changes of the text.
+    @ObservationIgnored let kind: Item.Kind
+    /// Something an agent does, and not something that is said.
+    var step: Bool { kind == .thinking || kind == .tool || kind == .server }
     private(set) var item: Item
     /// In UTF-16 units, as the computer counts.
     @ObservationIgnored private var length: Int
 
-    init(_ item: Item) { (id, self.item, length) = (item.id, item, item.text.utf16.count) }
+    init(_ item: Item) { (id, kind, self.item, length) = (item.id, item.kind, item, item.text.utf16.count) }
 
     func put(_ new: Item) {
         length = new.text.utf16.count
@@ -62,7 +67,7 @@ import Observation
         case .view(let epoch, let put, let deltas):
             guard epoch == self.epoch else { return false }
             for p in put {
-                if let e = entry(p.id) { e.put(p) } else { entries.append(Entry(p)) }
+                if let e = entry(p.id) { e.put(p) } else { withAnimation(.smooth(duration: 0.3)) { entries.append(Entry(p)) } }
             }
             for d in deltas {
                 guard let e = entry(d.id) else {

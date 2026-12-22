@@ -3,18 +3,22 @@
 A native app (SwiftUI, iOS 26 or newer) with two halves, chosen at the bottom of the first screen:
 
 - **Chat**: talk to a model, with photos and files. Any service that speaks like OpenAI or Anthropic, added with its
-  address and key in Settings, Services. A program on the own network (Ollama, LM Studio) works too.
+  address and key in Settings, Services. It is asked for its models; one that does not list them, or misses one, takes
+  names written by hand. A program on the own network (Ollama, LM Studio) works too.
 - **Code**: the sessions of one's computers, as in the web app ([Remote control](REMOTE.md)). It speaks the same protocol,
   so nothing changes on the computers or at the relay. Both apps can be used side by side.
 
 <p>
 <img src="iphone-code.png" width="200" alt="Open sessions and saved chats of a computer">
 <img src="iphone-approve.png" width="200" alt="A command that waits for permission">
+<img src="iphone-steps.png" width="200" alt="What an agent did, step by step">
 <img src="iphone-queued.png" width="200" alt="A message that waits for the end of an answer">
 </p>
 
 A message written while the model is at work waits: an agent reads it at its next step, a chat takes it when the answer is
-done. "Interrupt and send now" above it does not wait. Talking works in both halves, through a computer with `/voice`.
+done. "Interrupt and send now" above it does not wait. The model and how much it thinks are in the message field, in both
+halves; what it thinks shows while it does. Talking works in both halves too: Settings, Voice says who writes it down
+(this iPhone, ElevenLabs, OpenAI and services like it, or a computer with `/voice`).
 Siri and the Action button can start a chat or a session, and other apps can hand over a picture or a text ("Share").
 
 It is not in the App Store. It does not get notifications: those can be sent only by the owner of the certificate it is
@@ -51,7 +55,7 @@ What `docs/REMOTE.md` says about the way in holds here as well. What is differen
    saved, and once the app was left, the list of open apps shows only the mark (`Cover`).
 5. What a model writes is drawn as text. Links open only to the web, and pictures in it are not loaded: that would tell
    somebody that, and where, it is being read.
-6. The key of a service goes only to the address it was given for; a redirect elsewhere is not followed. Plain http works
+6. The key of a service, also of one for speech, goes only to the address it was given for; a redirect elsewhere is not followed. Plain http works
    only within the own network.
 
 Chats of the Chat half are saved on the phone only, as files that can be read (`Documents/Chats`). They do not ask for
@@ -63,8 +67,15 @@ Face ID, as the app stands behind the lock of the phone.
 
 - `Core`: `Noise.swift` and `Link.swift` (the protocol), `Wire.swift` (one socket, away from the main thread), `Host.swift`
   (one computer), `Mirror.swift` (one open session), `Talk.swift` (a conversation on the screen, which goes from new, or a
-  saved chat, to an open session without leaving it), `Dictation.swift`, `Provider.swift` and `Chats.swift` (the Chat
-  half), `Phone.swift` (everything together).
+  saved chat, to an open session without leaving it), `Dictation.swift` and `Scribes.swift` (the microphone, and who
+  writes down what it hears), `Provider.swift` and `Chats.swift` (the Chat half), `Phone.swift` (everything together).
+- Services want to be asked for thoughts in different ways (`Provider.ways`), and answer 400 to what they do not know. The
+  next way is tried then, and what worked is remembered per model.
+- What an agent does between two things it says is one quiet line (`Steps.swift`); a tap opens a panel with every step, and
+  there each one with its command, output or changes. Tables have a layout of their own (`Table.swift`): SwiftUI's `Grid`
+  lays rows of more than one line over each other.
+- Nothing jumps: services send text in lumps, `Flow` lets it out evenly; `Keeper` glides after the end of a conversation
+  with every frame, and holds the place when older entries come in above. What comes in fades in after what goes has gone.
 - A conversation is not a lazy list: heights that are guessed make it jump. Every entry is an object of its own, so new
   text draws one entry again.
 - The simulator has no keys that ask for Face ID, so there the question is separate from the signature. Try changes of

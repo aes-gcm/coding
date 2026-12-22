@@ -7,6 +7,8 @@ nonisolated extension Color {
     static let paper = pair(.white, .black)
     static let ink = pair(.black, .white)
     static let card = pair(UIColor(white: 0.955, alpha: 1), UIColor(white: 0.085, alpha: 1))
+    /// Behind a panel that lies over a conversation.
+    static let panel = pair(.white, UIColor(white: 0.10, alpha: 1))
     static let hairline = pair(UIColor(white: 0, alpha: 0.1), UIColor(white: 1, alpha: 0.12))
     static let good = pair(UIColor(red: 0.10, green: 0.50, blue: 0.22, alpha: 1), UIColor(red: 0.30, green: 0.76, blue: 0.42, alpha: 1))
     static let bad = pair(UIColor(red: 0.78, green: 0.16, blue: 0.16, alpha: 1), UIColor(red: 1, green: 0.42, blue: 0.38, alpha: 1))
@@ -33,7 +35,10 @@ struct Mark: View {
 struct Clock: View {
     let since: Date
     var body: some View {
-        TimelineView(.periodic(from: since, by: 1)) { t in Text(duration(t.date.timeIntervalSince(since))).monospacedDigit() }
+        TimelineView(.periodic(from: since, by: 1)) { t in
+            let s = duration(t.date.timeIntervalSince(since))
+            Text(s).monospacedDigit().contentTransition(.numericText()).animation(.smooth(duration: 0.3), value: s)
+        }
     }
 }
 
@@ -103,17 +108,21 @@ struct Away: View {
 /// Text that is code: it wraps, so that all of it can be read, and can be copied.
 struct Code: View {
     let text: String
+    /// Whether there is a button in its corner.
+    var copies = true
     var body: some View {
         Text(verbatim: text)
             .font(.system(.footnote, design: .monospaced))
             .lineSpacing(2)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 12).padding(.leading, 14).padding(.trailing, 42)
-            .background(Color.card, in: .rect(cornerRadius: 14))
+            .padding(.vertical, 12).padding(.leading, 14).padding(.trailing, copies ? 42 : 14)
+            .background(Color.ink.opacity(0.07), in: .rect(cornerRadius: 14))
             .overlay(alignment: .topTrailing) {
-                Button("Copy", systemImage: "square.on.square") { copy(text) }
-                    .labelStyle(.iconOnly).font(.footnote).foregroundStyle(.secondary)
-                    .frame(width: 42, height: 42).contentShape(.rect)
+                if copies {
+                    Button("Copy", systemImage: "square.on.square") { copy(text) }
+                        .labelStyle(.iconOnly).font(.footnote).foregroundStyle(.secondary)
+                        .frame(width: 42, height: 42).contentShape(.rect)
+                }
             }
     }
 }
@@ -136,7 +145,7 @@ struct DiffView: View {
         }
         .font(.system(.footnote, design: .monospaced))
         .padding(.vertical, 10)
-        .background(Color.card, in: .rect(cornerRadius: 14))
+        .background(Color.ink.opacity(0.07), in: .rect(cornerRadius: 14))
         .clipShape(.rect(cornerRadius: 14))
     }
 }
@@ -169,7 +178,7 @@ struct ToastView: View {
                     .accessibilityAddTraits(.updatesFrequently)
             }
         }
-        .animation(.snappy, value: phone.toast)
+        .animation(.smooth(duration: 0.35), value: phone.toast)
         .allowsHitTesting(false)
     }
 }

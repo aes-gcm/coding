@@ -75,7 +75,13 @@ import UIKit
     private(set) var model: String?
     var instructions = "" { didSet { if loaded, instructions != oldValue { saveSettings() } } }
 
-    private nonisolated struct Settings: Codable { var providers: [Provider] = [], provider: String?, model: String?, instructions: String? }
+    var thinking = Provider.Thinking.medium { didSet { if loaded, thinking != oldValue { saveSettings() } } }
+
+    var voice = VoiceSettings() { didSet { if loaded, voice != oldValue { saveSettings() } } }
+
+    private nonisolated struct Settings: Codable { var providers: [Provider] = [], provider: String?, model: String?, instructions: String?, thinking: Provider.Thinking?, ways: [String: Provider.Way]?, voice: VoiceSettings? }
+    /// How each model wants to be asked for its thoughts, as far as that was found out.
+    @ObservationIgnored private var ways: [String: Provider.Way] = [:]
 
     @ObservationIgnored private let folder: URL
     /// Keys are not shown in the Files app, nor put into a backup.
@@ -97,6 +103,9 @@ import UIKit
         if let d = try? Data(contentsOf: settings), let s = try? JSONDecoder().decode(Settings.self, from: d) {
             (providers, provider, model) = (s.providers, s.provider, s.model)
             instructions = s.instructions ?? ""
+            thinking = s.thinking ?? .medium
+            ways = s.ways ?? [:]
+            voice = s.voice ?? .init()
         }
         loaded = true
         let folder = folder
@@ -117,7 +126,7 @@ import UIKit
     func choice(_ c: Chat) -> (provider: Provider, model: String)? {
         for (p, m) in [(c.provider, c.model), (provider, model)] { if let p = provider(p), let m, !m.isEmpty { return (p, m) } }
         // With one model there is nothing to choose.
-        return providers.count == 1 && providers[0].models.count == 1 ? (providers[0], providers[0].models[0]) : nil
+        return providers.count == 1 && providers[0].all.count == 1 ? (providers[0], providers[0].all[0]) : nil
     }
 
     func choose(_ p: Provider, _ m: String, for c: Chat?) {
@@ -142,7 +151,7 @@ import UIKit
     private func saveSettings() {
         do {
             try FileManager.default.createDirectory(at: settings.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try JSONEncoder().encode(Settings(providers: providers, provider: provider, model: model, instructions: instructions)).write(to: settings, options: [.atomic, .completeFileProtection])
+            try JSONEncoder().encode(Settings(providers: providers, provider: provider, model: model, instructions: instructions, thinking: thinking, ways: ways, voice: voice)).write(to: settings, options: [.atomic, .completeFileProtection])
             var f = settings, v = URLResourceValues()
             v.isExcludedFromBackup = true
             try f.setResourceValues(v)
@@ -273,7 +282,10 @@ import UIKit
         answer.model = model
         answer.live = true
         c.messages.append(answer)
-        let instructions = instructions
+        let (instructions, level) = (instructions, thinking)
+        let key = "\(p.id) \(model) \(thinking == .off)"
+        var order = p.ways(thinking)
+        if let w = ways[key], order.contains(w) { order = [w] + order.filter { $0 != w } }
         c.answering = Task {
             let began = Date.now
             // What came is shown some 25 times a second, however small the pieces are.
@@ -286,14 +298,26 @@ import UIKit
                 (text, thinking, shown) = ("", "", .now)
             }
             do {
-                let body = try await Self.body(p, model: model, instructions: instructions, turns)
-                for try await piece in p.answer(body) {
-                    switch piece {
-                    case .text(let t): text += t
-                    case .thinking(let t): thinking += t
-                    case .cut: cut = true
+                for (i, way) in order.enumerated() {
+                    do {
+                        let body = try await Self.body(p, model: model, instructions: instructions, turns, level, way)
+                        for try await piece in p.answer(body) {
+                            switch piece {
+                            case .text(let t): text += t
+                            case .thinking(let t): thinking += t
+                            case .cut: cut = true
+                            }
+                            if .now - shown > .milliseconds(40) { show() }
+                        }
+                        if ways[key] != way {
+                            ways[key] = way
+                            saveSettings()
+                        }
+                        break
+                    } catch let e as Provider.Refused where [400, 422].contains(e.code) && i < order.count - 1 {
+                        // Not in this way; the next one asks for less.
+                        continue
                     }
-                    if .now - shown > .milliseconds(40) { show() }
                 }
                 show()
                 if cut, !Task.isCancelled { answer.error = "The answer is longer than the service allows, and ends here." }
@@ -308,10 +332,10 @@ import UIKit
         }
     }
 
-    @concurrent private nonisolated static func body(_ p: Provider, model: String, instructions: String, _ turns: [(user: Bool, text: String, photos: [URL])]) async throws -> JSON {
+    @concurrent private nonisolated static func body(_ p: Provider, model: String, instructions: String, _ turns: [(user: Bool, text: String, photos: [URL])], _ thinking: Provider.Thinking, _ way: Provider.Way) async throws -> JSON {
         p.body(model: model, instructions: instructions, turns: try turns.filter { !$0.text.isEmpty || !$0.photos.isEmpty }.map { t in
             .init(user: t.user, text: t.text, photos: try t.photos.map { try Data(contentsOf: $0) })
-        })
+        }, thinking: thinking, way: way)
     }
 
     private static func words(_ e: URLError) -> String {

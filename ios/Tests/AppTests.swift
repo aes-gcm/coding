@@ -40,6 +40,32 @@ private func change(_ j: JSON) throws -> SessionChange { try #require(SessionCha
     }
 }
 
+@MainActor @Suite struct StepsTests {
+    private func tool(_ id: String, _ name: String, _ title: String = "") -> Entry { Entry(Item(["k": "tool", "id": .string(id), "ts": 1, "name": .string(name), "title": .string(title), "status": "done"])!) }
+
+    @Test func stepsInARowAreOne() {
+        let e = [Entry(Item(item("1", "Hi", "user"))!), Entry(Item(item("2", "Hm", "thinking"))!), tool("3", "Bash"), tool("4", "Read"), Entry(Item(item("5", "So"))!), tool("6", "Edit"), Entry(Item(item("7", "", "turn"))!)]
+        let p = Passage.all(e)
+        #expect(p.map(\.id) == ["1", "2", "5", "6", "7"] && p.map { $0.entries.count } == [1, 3, 1, 1, 1] && p.map(\.steps) == [false, true, false, true, false])
+    }
+
+    @Test func words() {
+        #expect(StepKind.summary(["Bash", "Read", "Bash", "Write", "Edit", "Glob"]) == "Ran 2 commands, read a file, made 2 edits, searched the files")
+        #expect(StepKind.summary(["mcp__x__y"]) == "Used a tool" && StepKind.summary(["Task", "TaskList"]) == "Used an agent, used a tool")
+        #expect(tool("1", "Bash", "Bash(npm\ntest (all))").item.tool?.object == "npm test (all)" && tool("1", "Bash", "Bash").item.tool?.object == nil)
+    }
+}
+
+@Suite struct TableTests {
+    @Test func widths() {
+        #expect(TableLayout.fit([80, 90], room: 300) == [80, 90])
+        #expect(TableLayout.fit([80, 500], room: 400) == [80, 230], "no line longer than one can follow")
+        let w = TableLayout.fit([100, 200, 180], room: 400)
+        #expect(abs(w.reduce(0, +) - 400) < 0.01 && w[0] == 100 && w[2] >= 110, "the wide ones give way")
+        #expect(TableLayout.fit([200, 200, 200, 200], room: 300) == [200, 200, 200, 200], "too much: it is moved sideways instead")
+    }
+}
+
 @Suite struct AskTests {
     @Test func answersInWords() throws {
         let p = try #require(Ask(["id": "1", "kind": "permission", "tool": "Bash", "title": "x", "always": "x", "command": "ls"]))
@@ -119,7 +145,7 @@ private func change(_ j: JSON) throws -> SessionChange { try #require(SessionCha
             "1. a\n\n2. b\n\n   more of b\n\n3. c\n\nAfter\n\n- x\n\n  - y\n\n- z\n\nEnd",
             "Look:\n\n```sh\na\n\nb\n\n~~~\n\nc\n```\n\nThen\n\n~~~~\n```\n\nd\n~~~\n\ne\n~~~~\n\nEnd",
             "- item\n\n  ```\n  code\n\n  more\n  ```\n\nText\n\n> said\n\n> again\n\nText\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nEnd\n\n---\n\nЖ",
-            "\n\nOne\r\n\r\nTwo", "", "\n", "Unfinished\n\n```\nx\n\ny",
+            "\n\nOne\r\n\r\nTwo", "", "```\na\n```\nText right after", "```a`b```\n\nx", "Look\n\n```sh\n\n\na ``` b\n```", "``` js x\n1\n   ```", "\n", "Unfinished\n\n```\nx\n\ny",
         ]
         for t in texts {
             #expect(Markdown.parts(t).joined() == t)
@@ -146,6 +172,7 @@ private func change(_ j: JSON) throws -> SessionChange { try #require(SessionCha
         #expect(try url("https://api.openai.com/v1/") == "https://api.openai.com/v1/models")
         #expect(try url("api.x.ai/v1/chat/completions") == "https://api.x.ai/v1/models")
         #expect(try url("https://api.anthropic.com", .anthropic, "messages") == "https://api.anthropic.com/v1/messages")
+        #expect(try url("https://api.deepseek.com/anthropic/", .anthropic, "messages") == "https://api.deepseek.com/anthropic/v1/messages" && url("https://a.com/x/v1/messages", .anthropic) == "https://a.com/x/v1/models")
         #expect(try url("http://192.168.1.5:11434/v1") == "http://192.168.1.5:11434/v1/models")
         for bad in ["", "ftp://a.b", "https://"] { #expect(throws: (any Error).self) { try url(bad) } }
     }
@@ -176,6 +203,45 @@ private func change(_ j: JSON) throws -> SessionChange { try #require(SessionCha
         #expect(try p(#"{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"b"}}"#) == [.thinking("b")])
         #expect(try p(#"{"type":"message_start","message":{}}"#) == [])
         #expect(throws: (any Error).self) { try p(#"{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#) }
+    }
+
+    @Test func askingForThoughts() throws {
+        let turns = [Provider.Turn(user: true, text: "Hi")]
+        func b(_ p: Provider, _ w: Provider.Way, _ t: Provider.Thinking = .medium) -> JSON { p.body(model: "m", instructions: "", turns: turns, thinking: t, way: w) }
+        let own = Provider(format: .anthropic, address: "https://gateway.example.com"), official = Provider(format: .anthropic, address: "https://api.anthropic.com/v1")
+        #expect(own.ways(.medium) == [.budget, .adaptive, .plain, .small] && official.ways(.high).first == .adaptive && own.ways(.off) == [.plain, .small])
+        #expect(b(own, .budget)["thinking"] == ["type": "enabled", "budget_tokens": 10000] && b(own, .budget)["max_tokens"].int == 26000)
+        #expect(b(official, .adaptive, .high)["output_config"]["effort"].string == "high" && b(official, .adaptive)["thinking"]["display"].string == "summarized" && b(own, .adaptive)["thinking"] == ["type": "adaptive"])
+        #expect(b(own, .plain)["thinking"].isNull && b(own, .small)["max_tokens"].int == 4096)
+        #expect(Provider(address: "https://openrouter.ai/api/v1").ways(.low) == [.router, .plain] && Provider(address: "https://api.deepseek.com").ways(.off) == [.toggle, .plain])
+        #expect(b(Provider(), .effort)["reasoning_effort"].string == "medium" && b(Provider(), .toggle, .off)["thinking"]["type"].string == "disabled")
+    }
+
+    @Test func thoughtsWrittenIntoTheAnswer() {
+        func run(_ parts: [String]) -> (String, String) {
+            var t = Provider.Thoughts(), text = "", thinking = ""
+            for p in parts.flatMap({ t.take($0) }) + t.end() {
+                switch p {
+                case .text(let x): text += x
+                case .thinking(let x): thinking += x
+                case .cut: break
+                }
+            }
+            return (thinking, text)
+        }
+        #expect(run(["<thi", "nk>I see", " a <b", "> cat</th", "ink>\n\nA cat"]) == ("I see a <b> cat", "A cat"))
+        #expect(run(["Plain ", "<think>not at the start</think>"]) == ("", "Plain <think>not at the start</think>"))
+        #expect(run(["<", "b>x"]) == ("", "<b>x") && run(["<think>cut off</thi"]) == ("cut off</thi", "") && run(["\n\n", "Hi"]) == ("", "\n\nHi"))
+    }
+
+    @Test func modelsWrittenByHand() throws {
+        var p = Provider(models: ["a", "b"])
+        #expect(p.add(" c ") && !p.add("a") && !p.add("c") && !p.add("  ") && p.all == ["c", "a", "b"])
+        // The list came anew, and has it by now.
+        p.models = ["c", "d"]
+        #expect(p.all == ["c", "d"])
+        // Saved by an earlier version.
+        #expect(try JSONDecoder().decode(Provider.self, from: Data(#"{"id":"1","name":"N","format":"openai","address":"a","key":"k","models":["m"]}"#.utf8)).all == ["m"])
     }
 
     @Test func titles() {
@@ -256,6 +322,26 @@ private func change(_ j: JSON) throws -> SessionChange { try #require(SessionCha
         // A file that is there but cannot be read is not taken for a new phone.
         try Data("{".utf8).write(to: f.appending(path: "phone.json"))
         #expect(throws: (any Error).self) { try Vault(folder: f) }
+    }
+}
+
+@Suite struct VoiceTests {
+    @Test func partsOfASpeech() {
+        #expect(PhoneScribe.join("", "a") == "a" && PhoneScribe.join("a", "b") == "a b" && PhoneScribe.join("a ", "b") == "a b" && PhoneScribe.join("a", ", b") == "a, b" && PhoneScribe.join("a", "") == "a")
+    }
+
+    @MainActor @Test func whoWritesItDown() throws {
+        var v = VoiceSettings()
+        #expect(try v.scribe([]) is PhoneScribe, "without a computer there is this phone")
+        v.service = .elevenlabs
+        #expect(throws: Failure.self) { try v.scribe([]) }
+        v.elevenKey = "k"
+        #expect(try v.scribe([]) is ElevenScribe)
+        v.service = .computer
+        #expect(throws: Failure.self) { try v.scribe([]) }
+        v.service = .openai
+        #expect(try v.scribe([]) is OpenAIScribe)
+        #expect(try JSONDecoder().decode(VoiceSettings.self, from: JSONEncoder().encode(v)) == v)
     }
 }
 

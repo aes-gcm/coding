@@ -37,11 +37,13 @@ nonisolated struct ChatSummary: Identifiable, Equatable, Sendable {
     let id: String
     let title: String, cwd: String
     let updated: Double
+    /// The model it was last used with.
+    var model: String?
 
-    init(id: String, title: String, cwd: String, updated: Double) { (self.id, self.title, self.cwd, self.updated) = (id, title, cwd, updated) }
+    init(id: String, title: String, cwd: String, updated: Double, model: String? = nil) { (self.id, self.title, self.cwd, self.updated, self.model) = (id, title, cwd, updated, model) }
     init?(_ j: JSON) {
         guard let id = j["id"].string else { return nil }
-        self.init(id: id, title: j["title"].string ?? "Chat", cwd: j["cwd"].string ?? "", updated: j["updated"].number ?? 0)
+        self.init(id: id, title: j["title"].string ?? "Chat", cwd: j["cwd"].string ?? "", updated: j["updated"].number ?? 0, model: j["model"].string)
     }
 }
 
@@ -141,8 +143,11 @@ nonisolated struct Item: Identifiable, Equatable, Sendable {
 
 nonisolated struct Detail: Equatable, Sendable {
     let text: String?, command: String?, diff: String?
+    /// What the agent says that it is for.
+    let about: String?
     let images: [Data]
     init(_ j: JSON) {
+        about = j["input"]["description"].string
         (text, command, diff) = (j["text"].string, j["input"]["command"].string, j["diff"]["diff"].string)
         images = j["images"].array.compactMap { $0["data"].string.flatMap { Data(base64Encoded: $0) } }
     }
@@ -203,6 +208,8 @@ nonisolated struct SessionState: Equatable, Sendable {
     private(set) var chatId: String?
     private(set) var efforts: [String] = [], queued: [String] = []
     private(set) var busy = false
+    /// What it is doing right now, in a word.
+    private(set) var phase = ""
     private(set) var since: Date?
     private(set) var todos: [Todo] = []
     private(set) var asks: [Ask] = []
@@ -226,6 +233,7 @@ nonisolated struct SessionState: Equatable, Sendable {
         (effort, efforts, mode) = (j["effort"].string ?? "", j["efforts"].strings, j["mode"].string ?? "")
         (chatId, queued) = (j["chatId"].string, j["queued"].strings)
         (busy, since) = (j["busy"].bool, Date(ms: j["since"]))
+        phase = j["phase"].string ?? ""
         todos = j["todos"].array.map { Todo(content: $0["content"].string ?? "", status: $0["status"].string ?? "") }
         asks = j["asks"].array.compactMap(Ask.init)
         agents = j["agents"].array.compactMap { a in a["id"].string.map { Agent(id: $0, description: a["description"].string ?? "Agent") } }
