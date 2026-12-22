@@ -1,0 +1,75 @@
+# The iPhone app
+
+A native app (SwiftUI, iOS 26 or newer) with two halves, chosen at the bottom of the first screen:
+
+- **Chat**: talk to a model, with photos and files. Any service that speaks like OpenAI or Anthropic, added with its
+  address and key in Settings, Services. A program on the own network (Ollama, LM Studio) works too.
+- **Code**: the sessions of one's computers, as in the web app ([Remote control](REMOTE.md)). It speaks the same protocol,
+  so nothing changes on the computers or at the relay. Both apps can be used side by side.
+
+<p>
+<img src="iphone-code.png" width="200" alt="Open sessions and saved chats of a computer">
+<img src="iphone-approve.png" width="200" alt="A command that waits for permission">
+<img src="iphone-queued.png" width="200" alt="A message that waits for the end of an answer">
+</p>
+
+A message written while the model is at work waits: an agent reads it at its next step, a chat takes it when the answer is
+done. "Interrupt and send now" above it does not wait. Talking works in both halves, through a computer with `/voice`.
+Siri and the Action button can start a chat or a session, and other apps can hand over a picture or a text ("Share").
+
+It is not in the App Store. It does not get notifications: those can be sent only by the owner of the certificate it is
+signed with. The web app has them.
+
+## Installing it
+
+`ios/build.sh` (Xcode 26, `brew install xcodegen`) makes `ios/build/coding.ipa`, which is signed by nobody. Then either
+
+- sign it with a certificate of your own (a `.p12` with its `.mobileprovision`) in a signing app on the iPhone. Do not use
+  a website that signs for you: whoever signs the app can change it, and it can control your computers; or
+- `ios/build.sh project`, open `ios/coding.xcodeproj`, choose your team under Signing and run it. With a free Apple
+  account it works for 7 days.
+
+A new version is installed over the old one if the bundle identifier and the team stay the same; computers, services and
+chats stay. With a certificate of another team the old app has to be removed first: copy the folder `Chats` in the Files
+app (On My iPhone, coding) before, and back after.
+
+Linking a computer: `coding remote link` there, then scan the code. Or, on a device that is linked already: Settings, the
+computer, Link another device, copy the address, and paste it in the app.
+
+## Security, and what must stay true
+
+What `docs/REMOTE.md` says about the way in holds here as well. What is different from the page:
+
+1. The code is in the app. Nothing that the relay serves is run or shown, so whoever controls it cannot change the app.
+2. The unlock is a signature in the form of a passkey's (`Assertion` in `Link.swift`), made with a P-256 key in the
+   Secure Enclave (`Vault.swift`). iOS asks for Face ID or the passcode before the key can be used, the key never
+   leaves this phone, and it is gone when the passcode is turned off. The computer checks it as it checks the page's.
+3. Keys are in files of the app, not in the keychain: apps signed with the same certificate share their part of the
+   keychain, and such a certificate often signs other apps too. The files are closed while the phone is locked, and
+   are not part of a backup.
+4. Nothing of a computer is kept: a locked one is forgotten at once (`Host.clear`, `Talk.forget`), nothing of its chats is
+   saved, and once the app was left, the list of open apps shows only the mark (`Cover`).
+5. What a model writes is drawn as text. Links open only to the web, and pictures in it are not loaded: that would tell
+   somebody that, and where, it is being read.
+6. The key of a service goes only to the address it was given for; a redirect elsewhere is not followed. Plain http works
+   only within the own network.
+
+Chats of the Chat half are saved on the phone only, as files that can be read (`Documents/Chats`). They do not ask for
+Face ID, as the app stands behind the lock of the phone.
+
+## How it is made
+
+`ios/project.yml` describes the project, `ios/assets.mjs` draws the icon from the mark of the terminal. No packages.
+
+- `Core`: `Noise.swift` and `Link.swift` (the protocol), `Wire.swift` (one socket, away from the main thread), `Host.swift`
+  (one computer), `Mirror.swift` (one open session), `Talk.swift` (a conversation on the screen, which goes from new, or a
+  saved chat, to an open session without leaving it), `Dictation.swift`, `Provider.swift` and `Chats.swift` (the Chat
+  half), `Phone.swift` (everything together).
+- A conversation is not a lazy list: heights that are guessed make it jump. Every entry is an object of its own, so new
+  text draws one entry again.
+- The simulator has no keys that ask for Face ID, so there the question is separate from the signature. Try changes of
+  `Vault.swift` on a real iPhone.
+
+Tests: `ios/build.sh project`, then `xcodebuild test -project ios/coding.xcodeproj -scheme coding -destination
+'platform=iOS Simulator,name=iPhone 17 Pro'`. They cover the encryption against the published vectors, the unlock, the
+copy of a session, Markdown, services, what is saved, and the sound.

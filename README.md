@@ -72,6 +72,9 @@ Only linked devices get in, with Face ID or a fingerprint. What goes back and fo
 computer; Cloudflare passes it on and cannot read it. The page lives at a secret address, answers only to the IP addresses
 you list, and looks empty to everyone else. [How it works](docs/REMOTE.md).
 
+There is also a native iPhone app, which chats with a model of your own choice as well. It is not in the App Store: you
+build it and sign it yourself. [The iPhone app](docs/IPHONE.md).
+
 ## Updates
 
 coding looks for a new release when it starts and every few hours, installs it next to the old one, and says so at the
@@ -99,7 +102,7 @@ npm link           # puts this clone's coding on the PATH
 npm test
 ```
 
-[Windows](docs/WINDOWS.md) · [Remote control](docs/REMOTE.md) · [Releases](docs/RELEASES.md)
+[Windows](docs/WINDOWS.md) · [Remote control](docs/REMOTE.md) · [iPhone app](docs/IPHONE.md) · [Releases](docs/RELEASES.md)
 
 ## License
 

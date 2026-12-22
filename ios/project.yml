@@ -1,0 +1,59 @@
+# The Xcode project is made from this file by ios/build.sh (xcodegen); it is not in the repository.
+name: coding
+options:
+  deploymentTarget: { iOS: "26.0" }
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_UPCOMING_FEATURE_NONISOLATED_NONSENDING_BY_DEFAULT: "YES"
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "0.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  coding:
+    type: application
+    platform: iOS
+    sources: [App]
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: coding
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: { UIColorName: Paper }
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false
+        NSCameraUsageDescription: To scan the code of a computer, and to take photos for a message.
+        NSMicrophoneUsageDescription: To write down what you say.
+        NSFaceIDUsageDescription: To make sure that it is you before your computers are opened.
+        NSLocalNetworkUsageDescription: To reach a service on your own network that you have added.
+        # Plain http only within the own network, for a model that runs there.
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
+        # The chats can be copied in the Files app, also when iOS no longer starts this app.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Pictures and text
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.image, public.plain-text, public.source-code, public.json, public.log]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.aes-gcm.coding
+        PRODUCT_NAME: coding
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: Ink
+  tests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests, { path: ../test/fixtures/noise-vectors.json, buildPhase: resources }]
+    dependencies: [{ target: coding }]
+    settings: { base: { GENERATE_INFOPLIST_FILE: "YES", PRODUCT_BUNDLE_IDENTIFIER: io.github.aes-gcm.coding.tests } }
+schemes:
+  coding:
+    build: { targets: { coding: all, tests: [test] } }
+    test: { targets: [tests] }

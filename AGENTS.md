@@ -9,6 +9,8 @@
 - The system prompt stays short and neutral: no moralizing, no restrictions of its own. What the agent may do is set by the
   permission mode, and the default is to work without asking.
 - macOS, Linux and Windows. What only one of them needs is behind a check of `process.platform`.
+- The iPhone app is in `ios` (Swift, no packages): `docs/IPHONE.md`. What the computers say to it and to the page is
+  `src/remote/api.ts`; a change there must not break apps that are installed already.
 - Remote control and updates give access to the whole computer. Before changing them read "Security, and what must stay
   true" in `docs/REMOTE.md`, and `docs/RELEASES.md`.
 - No keys, tokens, addresses or personal data in the repository, in tests, or in pull requests.

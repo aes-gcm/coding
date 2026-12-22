@@ -20,6 +20,7 @@ page on the phone  ⇄  relay (Cloudflare Worker)  ⇄  coding remote run  ⇄  
   (`actions.ts`, `src/agent/windows.ts`).
 - **The relay** (`relay/`) serves the page and passes encrypted frames. It answers only under a secret path and to
   listed addresses; everyone else gets an empty 404.
+- **The iPhone app** (`ios/`) speaks the same protocol in place of the page: [The iPhone app](IPHONE.md).
 - **The page** (`web/`) is Preact without a framework around it. `node scripts/build-web.mjs` builds it into
   `relay/public`. See [The page](#the-page).
 
