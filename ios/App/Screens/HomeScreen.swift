@@ -6,7 +6,7 @@ struct HomeScreen: View {
     @Environment(Phone.self) private var phone
     @State var query = ""
 
-    private var ready: Bool { phone.half == .chat ? !phone.chats.providers.isEmpty : phone.here?.phase == .ready }
+    private var ready: Bool { phone.half == .chat ? !phone.chats.sources.isEmpty : phone.here?.phase == .ready }
 
     var body: some View {
         ZStack {
@@ -97,10 +97,14 @@ struct ChatList: View {
 
     var body: some View {
         Group {
-            if !phone.chats.loaded { Color.clear } else if phone.chats.providers.isEmpty, phone.chats.all.isEmpty {
+            if !phone.chats.loaded { Color.clear } else if phone.chats.sources.isEmpty, phone.chats.all.isEmpty {
                 VStack(spacing: 0) {
                     Notice(icon: "bubble.left.and.bubble.right", title: "Chat with any model", text: "Add a service with its key: OpenAI, Anthropic, OpenRouter, or any other by its address.") {
-                        Button("Add a service") { phone.path = [.settings, .providers] }.buttonStyle(MainButton()).frame(maxWidth: 220)
+                        VStack(spacing: 10) {
+                            Button("Add a service") { phone.path = [.settings, .providers] }.buttonStyle(MainButton())
+                            Button("Use one without internet") { phone.path = [.settings, .local] }.buttonStyle(MainButton(quiet: true))
+                        }
+                        .frame(maxWidth: 260)
                     }
                 }
             } else if !query.isEmpty {

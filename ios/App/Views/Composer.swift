@@ -157,7 +157,7 @@ struct Composer: View {
                             microphone
                             action
                         }
-                        .padding(.leading, 4)
+                        .padding(.leading, photos || talk != nil ? 4 : 10)
                     }
                 } else {
                     HStack(alignment: .bottom, spacing: 0) {

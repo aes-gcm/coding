@@ -55,6 +55,8 @@ struct ThinkingView: View {
     let text: String
     let since: Date?
     var seconds: Double?
+    /// What goes on before there is any text.
+    var doing = "Thinking"
     var whole: (() async -> String?)?
     @State var open = false
     @State var full: String?
@@ -107,7 +109,7 @@ struct ThinkingView: View {
         HStack(spacing: 6) {
             if let since {
                 HStack(spacing: 6) {
-                    Text("Thinking").fontWeight(.medium).modifier(Shimmer())
+                    Text(doing).fontWeight(.medium).modifier(Shimmer()).contentTransition(.opacity).animation(.smooth, value: doing)
                     Clock(since: since)
                 }
                 .transition(.opacity.animation(.easeOut(duration: 0.12)))

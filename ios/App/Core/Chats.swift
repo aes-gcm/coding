@@ -77,11 +77,18 @@ import UIKit
 
     var thinking = Provider.Thinking.medium { didSet { if loaded, thinking != oldValue { saveSettings() } } }
 
+    /// The same for a model on this phone: thinking takes it long, so it does not unless it is asked to.
+    var thinkingHere = Provider.Thinking.off { didSet { if loaded, thinkingHere != oldValue { saveSettings() } } }
+
     var voice = VoiceSettings() { didSet { if loaded, voice != oldValue { saveSettings() } } }
 
-    private nonisolated struct Settings: Codable { var providers: [Provider] = [], provider: String?, model: String?, instructions: String?, thinking: Provider.Thinking?, ways: [String: Provider.Way]?, voice: VoiceSettings? }
+    private nonisolated struct Settings: Codable { var providers: [Provider] = [], provider: String?, model: String?, instructions: String?, thinking: Provider.Thinking?, thinkingHere: Provider.Thinking?, ways: [String: Provider.Way]?, voice: VoiceSettings? }
     /// How each model wants to be asked for its thoughts, as far as that was found out.
     @ObservationIgnored private var ways: [String: Provider.Way] = [:]
+
+    let local: LocalModels
+    /// Everything that can answer: the services, and what is on this phone.
+    var sources: [Provider] { providers + (local.ready.isEmpty ? [] : [Provider(id: Provider.phone, name: "On this iPhone", models: local.ready.map(\.name))]) }
 
     @ObservationIgnored private let folder: URL
     /// Keys are not shown in the Files app, nor put into a backup.
@@ -94,6 +101,7 @@ import UIKit
         folder = documents.appending(path: "Chats", directoryHint: .isDirectory)
         settings = support.appending(path: "providers.json")
         self.say = say
+        local = LocalModels(support: support)
     }
 
     /// Read the services, and what was said before. A chat that cannot be read is left alone.
@@ -104,6 +112,7 @@ import UIKit
             (providers, provider, model) = (s.providers, s.provider, s.model)
             instructions = s.instructions ?? ""
             thinking = s.thinking ?? .medium
+            thinkingHere = s.thinkingHere ?? .off
             ways = s.ways ?? [:]
             voice = s.voice ?? .init()
         }
@@ -120,13 +129,13 @@ import UIKit
 
     // ---- services ---------------------------------------------------------------------------------------
 
-    func provider(_ id: String?) -> Provider? { providers.first { $0.id == id } }
+    func provider(_ id: String?) -> Provider? { sources.first { $0.id == id } }
 
     /// What answers in this chat; in a new one, what was used last.
     func choice(_ c: Chat) -> (provider: Provider, model: String)? {
         for (p, m) in [(c.provider, c.model), (provider, model)] { if let p = provider(p), let m, !m.isEmpty { return (p, m) } }
         // With one model there is nothing to choose.
-        return providers.count == 1 && providers[0].all.count == 1 ? (providers[0], providers[0].all[0]) : nil
+        return sources.count == 1 && sources[0].all.count == 1 ? (sources[0], sources[0].all[0]) : nil
     }
 
     func choose(_ p: Provider, _ m: String, for c: Chat?) {
@@ -151,7 +160,7 @@ import UIKit
     private func saveSettings() {
         do {
             try FileManager.default.createDirectory(at: settings.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try JSONEncoder().encode(Settings(providers: providers, provider: provider, model: model, instructions: instructions, thinking: thinking, ways: ways, voice: voice)).write(to: settings, options: [.atomic, .completeFileProtection])
+            try JSONEncoder().encode(Settings(providers: providers, provider: provider, model: model, instructions: instructions, thinking: thinking, thinkingHere: thinkingHere, ways: ways, voice: voice)).write(to: settings, options: [.atomic, .completeFileProtection])
             var f = settings, v = URLResourceValues()
             v.isExcludedFromBackup = true
             try f.setResourceValues(v)
@@ -176,6 +185,9 @@ import UIKit
             if UIApplication.shared.isProtectedDataAvailable { say("This chat could not be saved.") }
         }
     }
+
+    /// The app is left: iOS may end it before an answer is done. What is there of it stays.
+    func went() { for c in all where c.busy { save(c) } }
 
     /// The phone is open again.
     func saveRest() { for c in unsaved where all.contains(c) { save(c) } }
@@ -282,9 +294,9 @@ import UIKit
         answer.model = model
         answer.live = true
         c.messages.append(answer)
-        let (instructions, level) = (instructions, thinking)
-        let key = "\(p.id) \(model) \(thinking == .off)"
-        var order = p.ways(thinking)
+        let (instructions, level) = (instructions, p.onPhone ? thinkingHere : thinking)
+        let key = "\(p.id) \(model) \(level == .off)"
+        var order = p.onPhone ? [.plain] : p.ways(level)
         if let w = ways[key], order.contains(w) { order = [w] + order.filter { $0 != w } }
         c.answering = Task {
             let began = Date.now
@@ -300,8 +312,10 @@ import UIKit
             do {
                 for (i, way) in order.enumerated() {
                     do {
-                        let body = try await Self.body(p, model: model, instructions: instructions, turns, level, way)
-                        for try await piece in p.answer(body) {
+                        let pieces = if p.onPhone {
+                            try local.answer(model, turns.filter { !$0.text.isEmpty || !$0.photos.isEmpty }.map { .init(user: $0.user, text: $0.text, photos: $0.photos.map { _ in Data() }) }, instructions: instructions, level)
+                        } else { p.answer(try await Self.body(p, model: model, instructions: instructions, turns, level, way)) }
+                        for try await piece in pieces {
                             switch piece {
                             case .text(let t): text += t
                             case .thinking(let t): thinking += t
@@ -309,7 +323,7 @@ import UIKit
                             }
                             if .now - shown > .milliseconds(40) { show() }
                         }
-                        if ways[key] != way {
+                        if !p.onPhone, ways[key] != way {
                             ways[key] = way
                             saveSettings()
                         }
@@ -320,7 +334,7 @@ import UIKit
                     }
                 }
                 show()
-                if cut, !Task.isCancelled { answer.error = "The answer is longer than the service allows, and ends here." }
+                if cut, !Task.isCancelled { answer.error = "The answer is longer than \(p.onPhone ? "this model can write" : "the service allows"), and ends here." }
             } catch {
                 show()
                 if !Task.isCancelled { answer.error = (error as? URLError).map(Self.words) ?? error.localizedDescription }

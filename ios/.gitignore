@@ -1,4 +1,6 @@
 App/Made/
+App/Own/
+Engine/
 Info.plist
 coding.xcodeproj/
 build/

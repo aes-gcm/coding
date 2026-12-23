@@ -13,6 +13,7 @@ enum Route: Hashable {
     case talk(Talk)
     case providers
     case voice
+    case local
     case settings
     case computer(String)
     case link
@@ -107,8 +108,9 @@ enum Route: Hashable {
 
     func start() async {
         // Like other apps of its kind, it opens with a chat to begin. What was open before is one step back.
+        chats.local.start()
         await chats.load()
-        if half == .chat, wanted == nil, path.isEmpty, !chats.providers.isEmpty { path = [.chat(Chat())] }
+        if half == .chat, wanted == nil, path.isEmpty, !chats.sources.isEmpty { path = [.chat(Chat())] }
         while vault == nil {
             do { vault = try Vault(folder: Self.testFolder) } catch {
                 // Started before the phone was unlocked for the first time, or while it is being locked.
@@ -177,6 +179,7 @@ enum Route: Hashable {
 
     func went() {
         lockIfLeft()
+        chats.went()
         visible = false
         tellActive()
         // Long enough to look something up in another app without connecting again.

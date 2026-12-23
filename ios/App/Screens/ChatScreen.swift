@@ -11,9 +11,11 @@ struct ChatScreen: View {
 
     private var chats: Chats { phone.chats }
     private var tuning: Tuning {
-        Tuning(model: chats.choice(chat).map { shortModel($0.model) } ?? "", effort: chats.thinking.rawValue, efforts: Provider.Thinking.allCases.map { ($0.rawValue, $0.name) },
-               setEffort: { if let t = Provider.Thinking(rawValue: $0) { chats.thinking = t } }, pickModel: { choosing = true })
+        Tuning(model: chats.choice(chat).map { shortModel($0.model) } ?? "", effort: (here ? chats.thinkingHere : chats.thinking).rawValue, efforts: Provider.Thinking.allCases.map { ($0.rawValue, $0.name) },
+               setEffort: { if let t = Provider.Thinking(rawValue: $0) { if here { chats.thinkingHere = t } else { chats.thinking = t } } }, pickModel: { choosing = true })
     }
+    /// The model is on this phone.
+    private var here: Bool { chats.choice(chat)?.provider.onPhone == true }
     private func back(_ m: Outgoing?) { if let m { phone.draft(chat.id).putBack(m) } }
 
     var body: some View {
@@ -30,7 +32,7 @@ struct ChatScreen: View {
                 Queued(messages: chat.queued.map { ($0.text, $0.images.compactMap { UIImage(data: $0.jpeg) }) }, note: "Queued: goes when the answer is done") { chats.sendNow(chat) } back: { back(chats.takeBack(chat)) }
             }
         } dock: {
-            Composer(draft: phone.draft(chat.id), placeholder: "Message", busy: chat.busy, disabled: chats.choice(chat) == nil,
+            Composer(draft: phone.draft(chat.id), placeholder: "Message", busy: chat.busy, disabled: chats.choice(chat) == nil, photos: !here,
                      hosts: phone.hosts, tuning: tuning) { chats.send($0, to: chat) } stop: { back(chats.interrupt(chat)) }
         }
         .animation(.smooth(duration: 0.3), value: chat.messages.count)
@@ -52,7 +54,7 @@ struct ChatScreen: View {
         .sheet(isPresented: $choosing) { ModelSheet(chat: chat) }
         .task {
             // Nothing was chosen yet.
-            guard chat.messages.isEmpty, chats.choice(chat) == nil, !chats.providers.isEmpty else { return }
+            guard chat.messages.isEmpty, chats.choice(chat) == nil, !chats.sources.isEmpty else { return }
             try? await Task.sleep(for: .milliseconds(600))
             choosing = true
         }
@@ -96,7 +98,7 @@ private struct MessageView: View {
             VStack(alignment: .leading, spacing: 10) {
                 // From the first moment, whether the model shows its thoughts or not.
                 if !message.thinking.isEmpty || (message.live && message.text.isEmpty) {
-                    ThinkingView(text: message.thinking, since: message.live && message.text.isEmpty ? message.date : nil, seconds: message.seconds).transition(.opacity)
+                    ThinkingView(text: message.thinking, since: message.live && message.text.isEmpty ? message.date : nil, seconds: message.seconds, doing: message.live && phone.chats.local.waking && phone.chats.choice(chat)?.provider.onPhone == true ? "Loading the model" : "Thinking").transition(.opacity)
                 }
                 if !message.text.isEmpty { Flow(message.text, live: message.live) { MarkdownView(text: $0).equatable() }.copyable(message.text).transition(.opacity.animation(.easeOut(duration: 0.25).delay(message.thinking.isEmpty ? 0 : 0.18))) }
                 if let e = message.error { Text(e).font(.subheadline).foregroundStyle(Color.bad) }
@@ -129,7 +131,7 @@ struct ModelSheet: View {
         let now = phone.chats.choice(chat)
         NavigationStack {
             List {
-                ForEach(phone.chats.providers) { p in
+                ForEach(phone.chats.sources) { p in
                     let models = p.all.filter { query.isEmpty || $0.localizedCaseInsensitiveContains(query) }
                     if !models.isEmpty {
                         SwiftUI.Section(p.name) {
@@ -161,6 +163,10 @@ struct ModelSheet: View {
                     Button("Manage services") {
                         dismiss()
                         phone.path = [.settings, .providers]
+                    }
+                    Button("Models that work without internet") {
+                        dismiss()
+                        phone.path = [.settings, .local]
                     }
                 }
             }

@@ -4,7 +4,8 @@ A native app (SwiftUI, iOS 26 or newer) with two halves, chosen at the bottom of
 
 - **Chat**: talk to a model, with photos and files. Any service that speaks like OpenAI or Anthropic, added with its
   address and key in Settings, Services. It is asked for its models; one that does not list them, or misses one, takes
-  names written by hand. A program on the own network (Ollama, LM Studio) works too.
+  names written by hand. A program on the own network (Ollama, LM Studio) works too. And there is a model that runs on the
+  phone itself, without internet: Settings, Without internet.
 - **Code**: the sessions of one's computers, as in the web app ([Remote control](REMOTE.md)). It speaks the same protocol,
   so nothing changes on the computers or at the relay. Both apps can be used side by side.
 
@@ -63,14 +64,24 @@ Face ID, as the app stands behind the lock of the phone.
 
 ## How it is made
 
-`ios/project.yml` describes the project, `ios/assets.mjs` draws the icon from the mark of the terminal. No packages.
+`ios/project.yml` describes the project, `ios/assets.mjs` draws the icon from the mark of the terminal. No packages, and one
+library: llama.cpp, for models on the phone. `ios/engine.sh` fetches one certain published build and checks its sum.
 
 - `Core`: `Noise.swift` and `Link.swift` (the protocol), `Wire.swift` (one socket, away from the main thread), `Host.swift`
   (one computer), `Mirror.swift` (one open session), `Talk.swift` (a conversation on the screen, which goes from new, or a
   saved chat, to an open session without leaving it), `Dictation.swift` and `Scribes.swift` (the microphone, and who
-  writes down what it hears), `Provider.swift` and `Chats.swift` (the Chat half), `Phone.swift` (everything together).
+  writes down what it hears), `Provider.swift` and `Chats.swift` (the Chat half), `Local.swift` and `Engine.swift` (models on the
+  phone), `Phone.swift` (everything together).
 - Services want to be asked for thoughts in different ways (`Provider.ways`), and answer 400 to what they do not know. The
   next way is tried then, and what worked is remembered per model.
+- `Local.swift` fetches a model in pieces of 64 MB, also while the app is closed, and uses it only when its sum is right.
+  `Engine.swift` runs it on a thread of its own. It is loaded with the first question, and the memory is given back two
+  minutes after the last answer, or at once when the app is left. iOS allows no work on the GPU in the background: an
+  answer waits then, and goes on when the app is back.
+- After the last message of the user the engine keeps a copy of the changing part of the model's memory. The next question
+  starts from there, so only what is new has to be read, however long the conversation is.
+- Other models: put a list like `LocalModel.known`, as JSON, into `ios/App/Own/own-models.json` (not in the repository)
+  before building. The families Gemma 4 and Qwen 3 are known (`Script` in `Engine.swift`), as `.gguf` files.
 - What an agent does between two things it says is one quiet line (`Steps.swift`); a tap opens a panel with every step, and
   there each one with its command, output or changes. Tables have a layout of their own (`Table.swift`): SwiftUI's `Grid`
   lays rows of more than one line over each other.
@@ -78,6 +89,7 @@ Face ID, as the app stands behind the lock of the phone.
   with every frame, and holds the place when older entries come in above. What comes in fades in after what goes has gone.
 - A conversation is not a lazy list: heights that are guessed make it jump. Every entry is an object of its own, so new
   text draws one entry again.
+- llama.cpp is published for real iPhones only: in the simulator a model on the phone says so instead of answering.
 - The simulator has no keys that ask for Face ID, so there the question is separate from the signature. Try changes of
   `Vault.swift` on a real iPhone.
 

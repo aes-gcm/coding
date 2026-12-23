@@ -9,6 +9,7 @@ struct SettingsScreen: View {
         Form {
             SwiftUI.Section("Chat") {
                 NavigationLink(value: Route.providers) { row("Services", "key", chats.providers.isEmpty ? "None yet" : chats.providers.map(\.name).joined(separator: ", ")) }
+                NavigationLink(value: Route.local) { row("Without internet", "iphone", chats.local.summary) }
                 NavigationLink {
                     Form { SwiftUI.Section { TextField("Nothing", text: $chats.instructions, axis: .vertical).lineLimit(6 ... 30) } footer: { Text("Sent along with every chat: what the model should know about you, and how it should answer.") } }
                         .scrollDismissesKeyboard(.interactively)
@@ -169,6 +170,77 @@ struct ComputerScreen: View {
             }
             .toasts()
             .presentationDetents([.medium, .large])
+        }
+    }
+}
+
+// ---- models on this phone -------------------------------------------------------------------------------
+
+struct LocalScreen: View {
+    @Environment(Phone.self) private var phone
+
+    var body: some View {
+        let local = phone.chats.local
+        Form {
+            ForEach(local.all) { m in
+                SwiftUI.Section {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(m.name).fontWeight(.semibold)
+                        Text(m.about).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 2)
+                    switch local.state(m) {
+                    case .none: Button("Download, \(LocalModels.size(m.bytes))") { local.fetch(m) }
+                    case .loading(let got):
+                        Coming(got: got, all: m.bytes, runs: true)
+                        Button("Pause the download") { local.pause(m) }
+                    case .paused(let got):
+                        Coming(got: got, all: m.bytes, runs: false)
+                        Button("Go on with the download") { local.fetch(m) }
+                        discard(m)
+                    case .checking: HStack(spacing: 10) { ProgressView(); Text("Checking the download").foregroundStyle(.secondary) }
+                    case .failed(let why):
+                        Text(why).font(.subheadline).foregroundStyle(Color.bad)
+                        Button(local.begun(m) ? "Go on with the download" : "Try again") { local.fetch(m) }
+                        if local.begun(m) { discard(m) }
+                    case .ready:
+                        Button("Chat with it") {
+                            if let p = phone.chats.provider(Provider.phone) { phone.chats.choose(p, m.name, for: nil) }
+                            phone.newChat()
+                        }
+                        Sure(label: "Delete it", question: "Delete \(m.name)? This frees \(LocalModels.size(m.bytes)). The chats stay.", yes: "Delete") { withAnimation { local.delete(m) } }
+                    }
+                } footer: {
+                    if m == local.all.last { Text("These models run on this iPhone: without internet, for free, and nothing you write leaves it. They know less than large ones and see no photos. The memory is used only while they answer. Download them over Wi-Fi; it goes on while the app is closed.").foregroundStyle(.secondary).padding(.top, 6) }
+                }
+                .animation(.smooth(duration: 0.3), value: local.state(m) == .ready)
+            }
+        }
+        .foregroundStyle(Color.ink)
+        .navigationTitle("Without internet").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func discard(_ m: LocalModel) -> some View {
+        Sure(label: "Discard the download", question: "Discard what has come of \(m.name)?", yes: "Discard") { withAnimation { phone.chats.local.delete(m) } }
+    }
+
+    /// How much of a model has come.
+    private struct Coming: View {
+        let got: Int64, all: Int64, runs: Bool
+        @State var stuck = false
+        var body: some View {
+            VStack(alignment: .leading, spacing: 8) {
+                ProgressView(value: Double(min(got, all)), total: Double(all)).animation(.linear(duration: 0.3), value: got)
+                Text(got == 0 && runs ? "Connecting" : "\(LocalModels.size(got)) of \(LocalModels.size(all))").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                if stuck, runs { Text("Nothing is coming right now. It goes on by itself; if not, try another network, or turn your VPN on or off.").font(.subheadline) }
+            }
+            .padding(.vertical, 4)
+            .animation(.smooth(duration: 0.3), value: stuck)
+            .task(id: got) {
+                stuck = false
+                try? await Task.sleep(for: .seconds(25))
+                if !Task.isCancelled { stuck = true }
+            }
         }
     }
 }

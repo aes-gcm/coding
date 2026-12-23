@@ -9,6 +9,7 @@ settings:
     SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
     SWIFT_UPCOMING_FEATURE_NONISOLATED_NONSENDING_BY_DEFAULT: "YES"
     CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: "NO"
     MARKETING_VERSION: "0.0.0"
     CURRENT_PROJECT_VERSION: "1"
 targets:
@@ -50,6 +51,18 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: Ink
+        # llama.cpp, for models on the phone. It is published for real iPhones; in the simulator Engine.swift says so.
+        FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]: $(SRCROOT)/Engine
+        OTHER_LDFLAGS[sdk=iphoneos*]: -framework llama
+        LD_RUNPATH_SEARCH_PATHS: "@executable_path/Frameworks"
+    postBuildScripts:
+      - name: Engine
+        basedOnDependencyAnalysis: false
+        script: |
+          [ "$PLATFORM_NAME" = iphoneos ] || exit 0
+          to="$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH"
+          mkdir -p "$to" && rsync -a --delete --exclude Headers --exclude Modules "$SRCROOT/Engine/llama.framework" "$to/"
+          [ -z "${EXPANDED_CODE_SIGN_IDENTITY:-}" ] || codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" --timestamp=none "$to/llama.framework"
   tests:
     type: bundle.unit-test
     platform: iOS

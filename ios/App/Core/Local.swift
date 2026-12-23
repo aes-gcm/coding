@@ -1,0 +1,371 @@
+// Models that run on this phone: fetched when the user asks for it, in memory only while they answer.
+//
+//   <support>/Models/<id>.gguf     a model, whole and checked
+//   <support>/Models/<id>.part     the same while it is being fetched, in pieces of 64 MB
+//   <support>/Models/<id>.have     which pieces are there
+import CryptoKit
+import Foundation
+import Observation
+import UIKit
+
+nonisolated struct LocalModel: Codable, Identifiable, Equatable, Sendable {
+    /// The name of its file.
+    var id: String
+    /// What people read, and what a chat remembers.
+    var name: String
+    var about: String
+    var address: String
+    var bytes: Int64
+    var sha256: String
+
+    /// Always one certain version of the file. More can be added to an app of one's own: see docs/IPHONE.md.
+    static let known: [LocalModel] = [
+        .init(id: "gemma-4-e2b", name: "Gemma 4 E2B", about: "By Google. For texts, translations and questions, in many languages.",
+              address: "https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/resolve/675cff42a74c774d6cb76f76d8eacb49b48c9b93/gemma-4-E2B_q4_0-it.gguf",
+              bytes: 3_349_516_256, sha256: "fa401b55b07ee70a54c6dae3903c783a6e65064312529ea57175cb5f8dec6634"),
+    ]
+
+    static func all() -> [LocalModel] {
+        #if DEBUG
+        if let f = ProcessInfo.processInfo.environment["CODING_MODELS"], let d = f.data(using: .utf8), let m = try? JSONDecoder().decode([LocalModel].self, from: d) { return m }
+        #endif
+        let own = Bundle.main.url(forResource: "own-models", withExtension: "json").flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode([LocalModel].self, from: $0) } ?? []
+        return known + own
+    }
+}
+
+@Observable final class LocalModels {
+    enum State: Equatable { case none, loading(Int64), paused(Int64), checking, ready, failed(String) }
+
+    let all: [LocalModel]
+    private(set) var states: [String: State] = [:]
+    /// It is being put into memory.
+    private(set) var waking = false
+
+    @ObservationIgnored private let folder: URL
+    @ObservationIgnored private let piece: Int64
+    @ObservationIgnored private let engine = Engine()
+    @ObservationIgnored private var awake: String?
+    @ObservationIgnored private var answers = 0
+    @ObservationIgnored private var rest: Task<Void, Never>?
+    @ObservationIgnored private var session: URLSession?
+    /// The pieces that were asked for, and how much of each has come. A few come at a time, so that whole ones are there
+    /// soon; the others wait, until the app is left and iOS goes on alone.
+    @ObservationIgnored private var asked: [String: [Int: Piece]] = [:]
+    @ObservationIgnored private var tries: [String: Int] = [:]
+    @ObservationIgnored private var away = false
+    private struct Piece { let task: URLSessionDownloadTask; var got: Int64 = 0, going = false }
+    private static let atOnce = 4
+    /// The pieces that are there, as last read from their list.
+    @ObservationIgnored private var had: [String: Set<Int>] = [:]
+
+    init(support: URL, all: [LocalModel] = LocalModel.all(), piece: Int64 = 64 << 20) {
+        folder = support.appending(path: "Models", directoryHint: .isDirectory)
+        (self.all, self.piece) = (all, piece)
+        for m in all { states[m.id] = FileManager.default.fileExists(atPath: file(m, "gguf").path(percentEncoded: false)) ? .ready : have(m).isEmpty ? State.none : have(m).count == pieces(m) ? .checking : .paused(Int64(have(m).count) * piece) }
+    }
+
+    var ready: [LocalModel] { all.filter { states[$0.id] == .ready } }
+    func state(_ m: LocalModel) -> State { states[m.id] ?? .none }
+    /// Whether a part of it was fetched before.
+    func begun(_ m: LocalModel) -> Bool { !have(m).isEmpty }
+    /// In a few words, for the settings.
+    var summary: String {
+        if states.values.contains(where: { if case .loading = $0 { true } else { false } }) { return "Downloading" }
+        return ready.isEmpty ? "No model yet" : ready.map(\.name).joined(separator: ", ")
+    }
+
+    private nonisolated static func file(_ id: String, _ end: String, in folder: URL) -> URL { folder.appending(path: "\(id).\(end)") }
+    private func file(_ m: LocalModel, _ end: String) -> URL { Self.file(m.id, end, in: folder) }
+    fileprivate nonisolated static func have(_ id: String, in folder: URL) -> Set<Int> { (try? Data(contentsOf: file(id, "have", in: folder))).flatMap { try? JSONDecoder().decode(Set<Int>.self, from: $0) } ?? [] }
+    private func have(_ m: LocalModel) -> Set<Int> { Self.have(m.id, in: folder) }
+    private func pieces(_ m: LocalModel) -> Int { Int((m.bytes + piece - 1) / piece) }
+
+    // ---- getting one -------------------------------------------------------------------------------------
+
+    func start() {
+        let c = NotificationCenter.default
+        // Before the app is out of sight: what is sent to the GPU after that fails.
+        c.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: nil) { _ in Reins.hold(true) }
+        c.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: nil) { _ in Reins.hold(false) }
+        for n in [UIApplication.didEnterBackgroundNotification, UIApplication.didReceiveMemoryWarningNotification] {
+            c.addObserver(forName: n, object: nil, queue: nil) { [weak self] _ in MainActor.assumeIsolated { self?.sleepIfIdle() } }
+        }
+        c.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { [weak self] _ in MainActor.assumeIsolated { self?.left(true) } }
+        c.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: nil) { [weak self] _ in MainActor.assumeIsolated { self?.left(false) } }
+        goOn()
+    }
+
+    private func left(_ now: Bool) {
+        away = now
+        for m in all { pump(m) }
+    }
+
+    /// Go on with what was begun before: iOS downloads also while the app is not running.
+    func goOn() {
+        for m in all where state(m) == .checking { check(m) }
+        guard all.contains(where: { FileManager.default.fileExists(atPath: file($0, "part").path(percentEncoded: false)) }) else { return }
+        Task {
+            let tasks = await connection().allTasks.compactMap { t in Porter.what(t).map { ($0, t as! URLSessionDownloadTask) } }
+            for m in all where asked[m.id] == nil && state(m) != .checking && state(m) != .ready {
+                let mine = tasks.filter { $0.0.id == m.id && [.running, .suspended].contains($0.1.state) }
+                guard !mine.isEmpty else { continue }
+                asked[m.id] = Dictionary(mine.map { ($0.0.piece, Piece(task: $0.1, got: $0.1.countOfBytesReceived, going: $0.1.state == .running)) }) { $1 }
+                states[m.id] = asked[m.id]!.values.contains(where: \.going) ? .loading(0) : .paused(0)
+                ask(m)
+            }
+        }
+    }
+
+    private func connection() -> URLSession {
+        if let session { return session }
+        // One per folder: tests have their own.
+        let c = URLSessionConfiguration.background(withIdentifier: "io.github.aes-gcm.coding.models.\(folder.deletingLastPathComponent().lastPathComponent)")
+        c.sessionSendsLaunchEvents = false
+        c.httpMaximumConnectionsPerHost = 4
+        c.httpCookieStorage = nil
+        let s = URLSession(configuration: c, delegate: Porter(folder: folder, piece: piece) { [weak self] id, news in Task { @MainActor in self?.heard(id, news) } }, delegateQueue: nil)
+        session = s
+        return s
+    }
+
+    func fetch(_ m: LocalModel) {
+        switch state(m) { case .loading, .ready, .checking: return; default: break }
+        do {
+            let fm = FileManager.default
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+            var f = folder, v = URLResourceValues()
+            v.isExcludedFromBackup = true
+            try? f.setResourceValues(v)
+            let need = m.bytes - Int64(have(m).count) * piece + 300_000_000
+            let free = try folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage ?? .max
+            guard free > need else { throw Failure("There is not enough room on this iPhone: it needs \(Self.size(need)), and \(Self.size(max(0, free))) are free.") }
+            let part = file(m, "part").path(percentEncoded: false)
+            if !fm.fileExists(atPath: part) {
+                try? fm.removeItem(at: file(m, "have"))
+                guard fm.createFile(atPath: part, contents: nil, attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]) else { throw Failure("The model cannot be saved on this iPhone.") }
+            }
+        } catch {
+            states[m.id] = .failed(error.localizedDescription)
+            return
+        }
+        tries[m.id] = 0
+        states[m.id] = .loading(0)
+        ask(m)
+    }
+
+    /// Ask for every piece that is neither there nor asked for already.
+    private func ask(_ m: LocalModel) {
+        guard let url = URL(string: m.address) else { return }
+        var now = asked[m.id] ?? [:]
+        let have = have(m)
+        had[m.id] = have
+        for i in 0 ..< pieces(m) where !have.contains(i) && now[i] == nil {
+            var r = URLRequest(url: url)
+            r.setValue("bytes=\(Int64(i) * piece)-\(min(m.bytes, Int64(i + 1) * piece) - 1)", forHTTPHeaderField: "Range")
+            let t = connection().downloadTask(with: r)
+            t.taskDescription = "\(m.id) \(i)"
+            now[i] = Piece(task: t)
+        }
+        asked[m.id] = now
+        pump(m)
+        show(m)
+    }
+
+    private func pump(_ m: LocalModel) {
+        guard case .loading = state(m), let now = asked[m.id] else { return }
+        let wait = now.filter { !$0.value.going }.keys.sorted()
+        for i in wait.prefix(away ? wait.count : max(0, Self.atOnce - (now.count - wait.count))) {
+            asked[m.id]?[i]?.going = true
+            now[i]?.task.resume()
+        }
+    }
+
+    private func show(_ m: LocalModel) {
+        let have = had[m.id] ?? []
+        let sum = min(m.bytes, Int64(have.count) * piece + (asked[m.id] ?? [:]).filter { !have.contains($0.key) }.values.reduce(0) { $0 + $1.got })
+        switch state(m) {
+        case .loading: states[m.id] = .loading(sum)
+        case .paused: states[m.id] = .paused(sum)
+        default: break
+        }
+    }
+
+    /// Stop for now. What has come is kept, also of the pieces that are not whole.
+    func pause(_ m: LocalModel) {
+        guard case .loading(let sum) = state(m) else { return }
+        states[m.id] = .paused(sum)
+        for i in (asked[m.id] ?? [:]).keys where asked[m.id]?[i]?.going == true {
+            asked[m.id]?[i]?.task.suspend()
+            asked[m.id]?[i]?.going = false
+        }
+    }
+
+    private func drop(_ m: LocalModel) {
+        for p in (asked.removeValue(forKey: m.id) ?? [:]).values { p.task.cancel() }
+    }
+
+    func delete(_ m: LocalModel) {
+        drop(m)
+        for end in ["gguf", "part", "have"] { try? FileManager.default.removeItem(at: file(m, end)) }
+        states[m.id] = State.none
+        if awake == m.id { sleepIfIdle() }
+    }
+
+    fileprivate nonisolated enum News: Sendable { case got(Int, Int64), there(Int), failed(Int, String) }
+
+    private func heard(_ id: String, _ n: News) {
+        guard let m = all.first(where: { $0.id == id }) else { return }
+        switch n {
+        case .got(let i, let b):
+            asked[id]?[i]?.got = b
+            show(m)
+        case .there(let i):
+            asked[id]?[i] = nil
+            tries[id] = 0
+            had[id] = have(m)
+            if had[id]?.count == pieces(m), state(m) != .checking, state(m) != .ready {
+                drop(m)
+                check(m)
+            } else {
+                pump(m)
+                show(m)
+            }
+        case .failed(let i, let why):
+            guard asked[id]?[i] != nil else { return }
+            asked[id]?[i] = nil
+            tries[id, default: 0] += 1
+            guard tries[id]! < 12 else {
+                drop(m)
+                states[id] = .failed(why)
+                return
+            }
+            Task {
+                try? await Task.sleep(for: .seconds(min(20, 2 * tries[id]!)))
+                if asked[id] != nil { ask(m) }
+            }
+        }
+    }
+
+    /// Whether it is really the file that was meant, byte by byte.
+    private func check(_ m: LocalModel) {
+        states[m.id] = .checking
+        let (part, whole) = (file(m, "part"), file(m, "gguf"))
+        Task {
+            let right = await Self.sum(of: part) == m.sha256
+            do {
+                guard right else { throw Failure("The download was damaged. Try it again.") }
+                try FileManager.default.moveItem(at: part, to: whole)
+                try? FileManager.default.removeItem(at: file(m, "have"))
+                states[m.id] = .ready
+            } catch {
+                for end in ["part", "have"] { try? FileManager.default.removeItem(at: file(m, end)) }
+                states[m.id] = .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    @concurrent nonisolated static func sum(of f: URL) async -> String? {
+        guard let h = try? FileHandle(forReadingFrom: f) else { return nil }
+        defer { try? h.close() }
+        var s = SHA256()
+        while true {
+            let more = autoreleasepool { () -> Bool in
+                guard let d = try? h.read(upToCount: 4 << 20), !d.isEmpty else { return false }
+                s.update(data: d)
+                return true
+            }
+            if !more { break }
+        }
+        return s.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Hears from iOS how a download goes, on a thread of its own, and puts every piece in its place.
+    private nonisolated final class Porter: NSObject, URLSessionDownloadDelegate, Sendable {
+        let folder: URL, piece: Int64
+        let tell: @Sendable (String, News) -> Void
+        init(folder: URL, piece: Int64, _ tell: @escaping @Sendable (String, News) -> Void) { (self.folder, self.piece, self.tell) = (folder, piece, tell) }
+
+        static func what(_ t: URLSessionTask) -> (id: String, piece: Int)? {
+            guard let d = t.taskDescription?.split(separator: " "), d.count == 2, let i = Int(d[1]) else { return nil }
+            return (String(d[0]), i)
+        }
+
+        func urlSession(_: URLSession, downloadTask t: URLSessionDownloadTask, didWriteData n: Int64, totalBytesWritten all: Int64, totalBytesExpectedToWrite _: Int64) {
+            // Some of it is enough: this is called for every little bit.
+            if all / 1_000_000 != (all - n) / 1_000_000, let w = Self.what(t) { tell(w.id, .got(w.piece, all)) }
+        }
+
+        func urlSession(_: URLSession, downloadTask t: URLSessionDownloadTask, didFinishDownloadingTo f: URL) {
+            guard let w = Self.what(t) else { return }
+            let code = (t.response as? HTTPURLResponse)?.statusCode ?? 0
+            guard code == 206 else { return tell(w.id, .failed(w.piece, code == 429 || code >= 500 ? "The place it comes from is busy. Go on in a few minutes." : "The download was refused (\(code)).")) }
+            do {
+                // iOS takes the file away as soon as this returns.
+                let to = try FileHandle(forWritingTo: LocalModels.file(w.id, "part", in: folder)), from = try FileHandle(forReadingFrom: f)
+                defer { try? to.close(); try? from.close() }
+                try to.seek(toOffset: UInt64(Int64(w.piece) * piece))
+                while let d = try from.read(upToCount: 4 << 20), !d.isEmpty { try to.write(contentsOf: d) }
+                try to.synchronize()
+                try JSONEncoder().encode(LocalModels.have(w.id, in: folder).union([w.piece])).write(to: LocalModels.file(w.id, "have", in: folder), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                tell(w.id, .there(w.piece))
+            } catch { tell(w.id, .failed(w.piece, "The model could not be saved on this iPhone.")) }
+        }
+
+        func urlSession(_: URLSession, task t: URLSessionTask, didCompleteWithError error: (any Error)?) {
+            guard let w = Self.what(t), let e = error as? NSError, e.code != NSURLErrorCancelled else { return }
+            tell(w.id, .failed(w.piece, e.code == NSURLErrorNotConnectedToInternet ? "There is no internet connection." : "The connection was lost. Go on when it is better."))
+        }
+    }
+
+    // ---- talking to one ------------------------------------------------------------------------------------
+
+    /// How long it may think, in tokens: a phone writes some thirty in a second.
+    nonisolated static func thoughts(_ t: Provider.Thinking) -> Int? { [.off: nil, .low: 250, .medium: 750, .high: 2000][t]! }
+
+    func answer(_ name: String, _ turns: [Provider.Turn], instructions: String, _ thinking: Provider.Thinking) throws -> AsyncThrowingStream<Provider.Piece, any Error> {
+        guard let m = ready.first(where: { $0.name == name }) else { throw Failure("\(name) is not on this iPhone any more. Choose another model.") }
+        let (out, to) = AsyncThrowingStream.makeStream(of: Provider.Piece.self)
+        let (reins, file, engine) = (Reins(), file(m, "gguf"), engine)
+        to.onTermination = { if case .cancelled = $0 { reins.stop() } }
+        rest?.cancel()
+        answers += 1
+        // The phone would lock itself in the middle of a long answer.
+        UIApplication.shared.isIdleTimerDisabled = true
+        waking = awake != m.id
+        Task {
+            do {
+                try await engine.wake(file)
+                (awake, waking) = (m.id, false)
+                try await engine.answer(turns, instructions: instructions, thoughts: Self.thoughts(thinking), reins) { to.yield($0) }
+                to.finish()
+            } catch {
+                (awake, waking) = (nil, false)
+                await engine.sleep()
+                to.finish(throwing: error)
+            }
+            answers -= 1
+            guard answers == 0 else { return }
+            UIApplication.shared.isIdleTimerDisabled = false
+            // The next question often comes soon. After that it gives the memory back.
+            rest = Task {
+                try? await Task.sleep(for: .seconds(120))
+                if !Task.isCancelled { sleepIfIdle() }
+            }
+        }
+        return out
+    }
+
+    private func sleepIfIdle() {
+        guard answers == 0, awake != nil else { return }
+        awake = nil
+        Task { await engine.sleep() }
+    }
+
+    static func size(_ b: Int64) -> String { b.formatted(.byteCount(style: .file).locale(.init(identifier: "en_US"))) }
+}
+
+extension Provider {
+    nonisolated static let phone = "this-iphone"
+    nonisolated var onPhone: Bool { id == Self.phone }
+}
