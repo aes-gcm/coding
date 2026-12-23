@@ -42,6 +42,31 @@ struct Clock: View {
     }
 }
 
+/// A choice that is always in sight: everything side by side, all of the same width, and a knob under what is chosen.
+struct Choice<ID: Hashable, Name: View>: View {
+    let all: [ID]
+    let chosen: ID?
+    let choose: (ID) -> Void
+    @ViewBuilder let name: (ID, Bool) -> Name
+    @Namespace private var place
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(all, id: \.self) { id in
+                let on = id == chosen
+                Button { withAnimation(.snappy(duration: 0.28)) { choose(id) } } label: {
+                    name(id, on).lineLimit(1).padding(.horizontal, 10)
+                        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                        .background { if on { Capsule().fill(Color.ink.opacity(0.13)).matchedGeometryEffect(id: "knob", in: place) } }
+                        .contentShape(.capsule)
+                }
+                .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(4)
+    }
+}
+
 /// The one thing to do on a screen.
 struct MainButton: ButtonStyle {
     var quiet = false

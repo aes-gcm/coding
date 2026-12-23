@@ -54,7 +54,7 @@ struct TalkScreen: View {
                 Group {
                     if talk.isNew, phone.hosts.count > 1, !talk.opening {
                         Menu {
-                            ForEach(phone.hosts) { h in Button { talk.move(to: h); phone.choose(h.id) } label: { if h === host { Label(h.name, systemImage: "checkmark") } else { Text(h.name) } }.disabled(h.phase != .ready) }
+                            ForEach(phone.hosts) { h in Toggle(h.name, isOn: Binding { h === host } set: { _ in talk.move(to: h); phone.choose(h.id) }).disabled(h.phase != .ready) }
                         } label: { HStack(spacing: 3) { Text("on \(host.name)"); Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)) }.contentShape(.rect) }
                     } else { subtitle }
                 }

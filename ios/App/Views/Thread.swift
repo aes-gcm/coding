@@ -23,10 +23,10 @@ struct Thread<Content: View, Dock: View>: View {
                 .background(keeper.view)
                 .padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 16)
                 .frame(maxWidth: 760).frame(maxWidth: .infinity)
-                .contentShape(.rect)
-                // A tap anywhere puts the keyboard away, also one on something that does something else as well.
-                .simultaneousGesture(TapGesture().onEnded { hideKeyboard() })
         }
+        // A tap anywhere puts the keyboard away: under a short conversation too, and on something that does something else as well.
+        .contentShape(.rect)
+        .simultaneousGesture(TapGesture().onEnded { hideKeyboard() })
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .defaultScrollAnchor(.top, for: .alignment)
         .scrollDismissesKeyboard(.interactively)

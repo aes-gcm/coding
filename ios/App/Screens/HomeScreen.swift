@@ -9,7 +9,6 @@ struct HomeScreen: View {
     private var ready: Bool { phone.half == .chat ? !phone.chats.providers.isEmpty : phone.here?.phase == .ready }
 
     var body: some View {
-        @Bindable var phone = phone
         ZStack {
             switch phone.half {
             case .chat: ChatList(query: query.trimmingCharacters(in: .whitespaces)).transition(.opacity)
@@ -17,15 +16,20 @@ struct HomeScreen: View {
             }
         }
         .animation(.smooth(duration: 0.28), value: phone.half)
+        .scrollEdgeEffectStyle(.hard, for: .top)
         .background(Color.paper)
         .searchable(text: $query, prompt: phone.half == .chat ? "Search chats" : "Search \(phone.here?.name ?? "chats")")
         .searchToolbarBehavior(.minimize)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { Button("Settings", systemImage: "gearshape") { phone.path = [.settings] } }
             ToolbarItem(placement: .bottomBar) {
-                Picker("Show", selection: $phone.half) { ForEach(Half.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
-                    .pickerStyle(.segmented).frame(width: 164)
+                // Not the segmented picker of iOS: in a bar it lies on glass of its own, and the two do not fit into each other.
+                Choice(all: Half.allCases, chosen: phone.half, choose: { phone.half = $0 }) { h, on in
+                    Text(h.rawValue).font(.subheadline.weight(.semibold)).foregroundStyle(on ? .primary : .secondary)
+                }
+                .frame(width: 168, height: 48).glassEffect(.regular, in: .capsule)
             }
+            .sharedBackgroundVisibility(.hidden)
             ToolbarSpacer(.flexible, placement: .bottomBar)
             DefaultToolbarItem(kind: .search, placement: .bottomBar)
             ToolbarSpacer(.fixed, placement: .bottomBar)
@@ -63,9 +67,13 @@ struct TimeLabel: View {
     var body: some View { Text(when(ms)).font(.subheadline).foregroundStyle(.secondary).monospacedDigit() }
 }
 
+/// Goes by with its rows. As the header of a section it would stay at the top, and lie on the row under it.
 private struct Header: View {
     let name: String
-    var body: some View { Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink.opacity(0.55)) }
+    var body: some View {
+        Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink.opacity(0.55)).accessibilityAddTraits(.isHeader)
+            .listRowSeparator(.hidden).listRowBackground(Color.clear).listRowInsets(.init(top: 18, leading: 20, bottom: 4, trailing: 20))
+    }
 }
 
 extension View {
@@ -101,7 +109,13 @@ struct ChatList: View {
             } else if phone.chats.all.isEmpty {
                 Notice(icon: "bubble.left.and.bubble.right", title: "No chats yet") { Button("New chat") { phone.newChat() }.buttonStyle(MainButton()).frame(maxWidth: 220) }
             } else {
-                List { ForEach(days) { d in SwiftUI.Section { ForEach(d.chats) { row($0) } } header: { Header(name: d.id) } } }.listStyle(.plain)
+                List {
+                    ForEach(days) { d in
+                        Header(name: d.id)
+                        ForEach(d.chats) { row($0) }
+                    }
+                }
+                .listStyle(.plain)
             }
         }
         .navigationTitle("Chats").navigationBarTitleDisplayMode(.inline)
@@ -138,49 +152,44 @@ struct CodeList: View {
         if phone.fresh {
             if phone.loaded { LinkView(first: true).navigationTitle("").navigationBarTitleDisplayMode(.inline) } else { Color.clear }
         } else if let h = phone.here {
-            Computer(host: h, query: query).id(h.id).transition(.opacity)
-                .navigationTitle(phone.hosts.count == 1 ? h.name : "").navigationSubtitle(phone.hosts.count == 1 ? h.status.text : "")
+            let one = phone.hosts.count == 1
+            ZStack { Computer(host: h, query: query).id(h.id).transition(.opacity) }
+                .safeAreaBar(edge: .top, spacing: 0) { if !one { Computers() } }
+                .navigationTitle(one ? h.name : "Computers").navigationSubtitle(one ? h.status.text : "")
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    if phone.hosts.count > 1 {
-                        ToolbarItem(placement: .principal) { Computers() }.sharedBackgroundVisibility(.hidden)
-                    }
-                }
         }
     }
 }
 
-/// The choice of the computer, always in sight.
+/// The computers and what they are doing. A line of its own under the title, as wide as the screen: beside the title a
+/// name would be cut off, and the button for the settings would push it out of the middle.
 private struct Computers: View {
     @Environment(Phone.self) private var phone
-    @Namespace private var knob
 
     var body: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 0) {
-                ForEach(phone.hosts) { h in
-                    let on = h.id == phone.here?.id, s = h.status
-                    Button { withAnimation(.snappy(duration: 0.28)) { phone.choose(h.id) } } label: {
-                        VStack(spacing: 1) {
-                            Text(h.name).font(.subheadline.weight(.semibold)).foregroundStyle(on ? .primary : .secondary)
-                            Text(s.text).contentTransition(.opacity).font(.caption2.weight(s.needs > 0 ? .bold : .regular)).foregroundStyle(s.needs > 0 ? AnyShapeStyle(Color.paper) : AnyShapeStyle(.secondary))
-                                .padding(.horizontal, 6).background { if s.needs > 0 { Capsule().fill(Color.ink) } }
-                        }
-                        .animation(.smooth(duration: 0.3), value: s)
-                        .lineLimit(1).padding(.horizontal, 10)
-                        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 42)
-                        .containerRelativeFrame(.horizontal) { w, _ in max(118, (w - 6) / CGFloat(phone.hosts.count)) }
-                        .background { if on { RoundedRectangle(cornerRadius: 19).fill(Color.ink.opacity(0.13)).matchedGeometryEffect(id: "knob", in: knob) } }
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
-                }
-            }
-            .padding(3)
+        Group {
+            if phone.hosts.count > 3 {
+                ScrollView(.horizontal) { choice.frame(width: CGFloat(phone.hosts.count) * 128) }.scrollIndicators(.hidden)
+            } else { choice }
         }
-        .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .frame(width: 300, height: 48)
+        .frame(height: 54)
         .background(Color.card, in: .capsule).clipShape(.capsule)
+        .frame(maxWidth: 560)
+        .padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 8)
+    }
+
+    private var choice: some View {
+        Choice(all: phone.hosts.map(\.id), chosen: phone.here?.id, choose: { phone.choose($0) }) { id, on in
+            if let h = phone.host(id) {
+                let s = h.status
+                VStack(spacing: 1) {
+                    Text(h.name).font(.subheadline.weight(.semibold)).foregroundStyle(on ? .primary : .secondary).minimumScaleFactor(0.85).truncationMode(.middle)
+                    Text(s.text).contentTransition(.opacity).font(.caption2.weight(s.needs > 0 ? .bold : .regular)).foregroundStyle(s.needs > 0 ? AnyShapeStyle(Color.paper) : AnyShapeStyle(.secondary))
+                        .padding(.horizontal, 6).background { if s.needs > 0 { Capsule().fill(Color.ink) } }
+                }
+                .animation(.smooth(duration: 0.3), value: s)
+            }
+        }
     }
 }
 
@@ -222,12 +231,14 @@ private struct Computer: View {
         let chats = host.chats?.filter { c in !host.removed.contains(c.id) && !open.contains { $0.chatId == c.id } }
         return List {
             if !open.isEmpty {
-                SwiftUI.Section {
-                    ForEach(Array(open.enumerated()), id: \.element.id) { i, s in session(s, first: i == 0, last: i == open.count - 1) }
-                } header: { Header(name: "Open") }
+                Header(name: "Open")
+                ForEach(Array(open.enumerated()), id: \.element.id) { i, s in session(s, first: i == 0, last: i == open.count - 1) }
             }
             if let chats {
-                ForEach(byDay(chats)) { d in SwiftUI.Section { ForEach(d.chats) { c in row(c).onAppear { if c.id == chats.last?.id { Task { await host.moreChats() } } } } } header: { Header(name: d.id) } }
+                ForEach(byDay(chats)) { d in
+                    Header(name: d.id)
+                    ForEach(d.chats) { c in row(c).onAppear { if c.id == chats.last?.id { Task { await host.moreChats() } } } }
+                }
                 if chats.isEmpty, open.isEmpty {
                     Notice(icon: "terminal", title: "Nothing here yet", text: "Start a session, and a terminal window opens on \(host.name).") {}.plainRow()
                 }
@@ -252,12 +263,12 @@ private struct Computer: View {
             }
         }
         .buttonStyle(.plain)
-        .listRowInsets(.init(top: first ? 9 : 6, leading: 32, bottom: last ? 9 : 6, trailing: 32))
+        .listRowInsets(.init(top: first ? 9 : 6, leading: 38, bottom: last ? 9 : 6, trailing: 34))
         .listRowSeparator(.hidden)
         .listRowBackground(
             UnevenRoundedRectangle(topLeadingRadius: first ? 24 : 0, bottomLeadingRadius: last ? 24 : 0, bottomTrailingRadius: last ? 24 : 0, topTrailingRadius: first ? 24 : 0).fill(Color.card)
                 .overlay(alignment: .bottom) { if !last { Rectangle().fill(Color.hairline).frame(height: 0.5).padding(.leading, 18) } }
-                .padding(.horizontal, 14)
+                .padding(.horizontal, 20)
         )
     }
 

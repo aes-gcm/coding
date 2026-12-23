@@ -92,9 +92,12 @@ struct TuningChip: View {
     let tuning: Tuning
     var body: some View {
         Menu {
-            Button("Change the model", systemImage: "cpu", action: tuning.pickModel)
+            // Without a picture: it would push these words out of line with the ones below.
+            Button("Change the model", action: tuning.pickModel)
             if !tuning.efforts.isEmpty {
-                Picker("Effort", selection: Binding { tuning.effort } set: { tuning.setEffort($0) }) { ForEach(tuning.efforts, id: \.id) { Text($0.name).tag($0.id) } }.pickerStyle(.inline)
+                SwiftUI.Section("How much it thinks") {
+                    ForEach(tuning.efforts, id: \.id) { e in Toggle(e.name, isOn: Binding { e.id == tuning.effort } set: { _ in tuning.setEffort(e.id) }) }
+                }
             }
         } label: {
             HStack(spacing: 5) {
