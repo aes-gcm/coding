@@ -9,13 +9,15 @@ import UIKit
 
 /// Something an answer did before its last words: a thought, words in between, or the use of a tool.
 @Observable final class Step: Identifiable {
-    nonisolated struct Kept: Codable, Sendable { var round: Int, text: String?, thought: String?, call: Provider.Call?, seconds: Double?, widget: Widget? }
+    nonisolated struct Kept: Codable, Sendable { var round: Int, text: String?, thought: String?, call: Provider.Call?, seconds: Double?, widget: Widget?, picture: String? }
 
     let id = UUID()
     let round: Int
     let text: String, thought: String
     fileprivate(set) var call: Provider.Call?
     fileprivate(set) var widget: Widget?
+    /// A file in the folder of the chat.
+    fileprivate(set) var picture: String?
     fileprivate(set) var seconds: Double?
     fileprivate(set) var going = false
     let date = Date.now
@@ -24,8 +26,9 @@ import UIKit
     fileprivate convenience init(_ k: Kept) {
         self.init(k.round, text: k.text ?? "", thought: k.thought ?? "", call: k.call, seconds: k.seconds)
         widget = k.widget
+        picture = k.picture
     }
-    fileprivate var kept: Kept { .init(round: round, text: text.isEmpty ? nil : text, thought: thought.isEmpty ? nil : thought, call: call, seconds: seconds, widget: widget) }
+    fileprivate var kept: Kept { .init(round: round, text: text.isEmpty ? nil : text, thought: thought.isEmpty ? nil : thought, call: call, seconds: seconds, widget: widget, picture: picture) }
 }
 
 @Observable final class Message: Identifiable {
@@ -150,6 +153,7 @@ import UIKit
         self.say = say
         self.keep = keep
         local = LocalModels(support: support, kept: keep.models)
+        tools.draw = { [weak self] in try await self?.draw($0, $1) ?? Data() }
         tools.changed = { [weak self] in if self?.loaded == true { self?.saveSettings() } }
     }
 
@@ -247,7 +251,7 @@ import UIKit
     private func keepCopy(_ c: Chat, _ d: Data) {
         guard keep.root != nil else { return }
         keep.write("Chats/\(c.id)/chat.json", d)
-        for p in c.messages.flatMap(\.photos) { keep.copy(photo(p, in: c), to: "Chats/\(c.id)/\(p)") }
+        for p in c.messages.flatMap({ $0.photos + $0.steps.compactMap(\.picture) }) { keep.copy(photo(p, in: c), to: "Chats/\(c.id)/\(p)") }
     }
 
     /// The user has opened a folder that stays when the app is deleted: first everything that is in it comes here, then
@@ -320,6 +324,33 @@ import UIKit
         return true
     }
 
+    /// Only a picture, without a model that talks: what was written is what is drawn.
+    func sendPicture(_ m: Outgoing, to c: Chat) -> Bool {
+        guard !c.busy else {
+            say("Wait until this answer is done, or stop it.")
+            return false
+        }
+        guard add(m, to: c, any: true) else { return false }
+        let answer = Message(user: false), input = JSON.object(["prompt": .string(m.text)])
+        let step = Step(0, call: .init(id: "call_\(UUID().uuidString.prefix(12))", name: "make_picture", input: String(decoding: input.data, as: UTF8.self)))
+        (answer.live, step.going, answer.steps) = (true, true, [step])
+        c.messages.append(answer)
+        c.sends += 1
+        c.updated = .now
+        all.removeAll { $0 === c }
+        all.insert(c, at: 0)
+        save(c)
+        c.answering = Task {
+            await run(step, in: c)
+            if Task.isCancelled { return }
+            if step.call?.failed == true { answer.error = step.call?.output }
+            answer.live = false
+            if all.contains(c) { save(c) }
+            next(c)
+        }
+        return true
+    }
+
     /// Do not wait for the end of the answer: it ends here, and what was waiting is sent.
     func sendNow(_ c: Chat) {
         stop(c)
@@ -350,8 +381,8 @@ import UIKit
         return Outgoing(text: c.queued.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n"), images: Array(c.queued.flatMap(\.images).prefix(Draft.mostImages)))
     }
 
-    private func add(_ m: Outgoing, to c: Chat) -> Bool {
-        guard choice(c) != nil else {
+    private func add(_ m: Outgoing, to c: Chat, any: Bool = false) -> Bool {
+        guard any || choice(c) != nil else {
             say("Choose a model first.")
             return false
         }
@@ -488,7 +519,7 @@ import UIKit
         await withTaskGroup(of: Void.self) { g in
             for s in steps {
                 guard let call = s.call else { continue }
-                if let q = tools.question(call) { ask.append((s, q)) } else { g.addTask { await self.run(s) } }
+                if let q = tools.question(call) { ask.append((s, q)) } else { g.addTask { await self.run(s, in: c) } }
             }
         }
         for (s, q) in ask where !Task.isCancelled {
@@ -500,13 +531,21 @@ import UIKit
                 }
             } onCancel: { Task { @MainActor in c.asks?.answer(false) } }
             c.asks = nil
-            if yes { await run(s) } else { end(s, .init(text: "The user said no to this. Do not try it again unless they ask for it.", failed: true)) }
+            if yes { await run(s, in: c) } else { end(s, .init(text: "The user said no to this. Do not try it again unless they ask for it.", failed: true)) }
         }
     }
 
-    private func run(_ s: Step) async {
+    private func run(_ s: Step, in c: Chat) async {
         guard let call = s.call else { return }
-        end(s, await tools.run(call))
+        var r = await tools.run(call)
+        if let d = r.picture {
+            let name = "\(UUID().uuidString).jpg"
+            do {
+                try d.write(to: photo(name, in: c), options: [.atomic, .completeFileProtection])
+                s.picture = name
+            } catch { r = .init(text: "The picture was made, but could not be saved on the phone.", failed: true) }
+        }
+        end(s, r)
     }
 
     private func end(_ s: Step, _ r: ToolResult) {
@@ -566,7 +605,7 @@ import UIKit
         guard let i = c.messages.firstIndex(where: { $0 === m }) else { return nil }
         stop(c)
         let back = Outgoing(text: m.text, images: m.photos.compactMap { try? Photo(Data(contentsOf: photo($0, in: c))) })
-        for gone in c.messages[i...] { for p in gone.photos { try? FileManager.default.removeItem(at: photo(p, in: c)) } }
+        for gone in c.messages[i...] { for p in gone.photos + gone.steps.compactMap(\.picture) { try? FileManager.default.removeItem(at: photo(p, in: c)) } }
         c.messages.removeSubrange(i...)
         if c.messages.isEmpty { delete(c) } else { save(c) }
         return back

@@ -184,46 +184,51 @@ struct LocalScreen: View {
     var body: some View {
         let local = phone.chats.local
         Form {
-            ForEach(local.all) { m in
-                SwiftUI.Section {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(m.name).fontWeight(.semibold)
-                        Text(m.about).font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    .padding(.vertical, 2)
-                    switch local.state(m) {
-                    case .none: Button("Download, \(LocalModels.size(m.bytes))") { local.fetch(m) }
-                    case .loading(let got):
-                        Coming(got: got, all: m.bytes, runs: true)
-                        Button("Pause the download") { local.pause(m) }
-                    case .paused(let got):
-                        Coming(got: got, all: m.bytes, runs: false)
-                        Button("Go on with the download") { local.fetch(m) }
-                        discard(m)
-                    case .checking: HStack(spacing: 10) { ProgressView(); Text("Checking the download").foregroundStyle(.secondary) }
-                    case .failed(let why):
-                        Text(why).font(.subheadline).foregroundStyle(Color.bad)
-                        Button(local.begun(m) ? "Go on with the download" : "Try again") { local.fetch(m) }
-                        if local.begun(m) { discard(m) }
-                    case .ready:
-                        Button("Chat with it") {
-                            if let p = phone.chats.provider(Provider.phone) { phone.chats.choose(p, m.name, for: nil) }
-                            phone.newChat()
-                        }
-                        Sure(label: "Delete it", question: "Delete \(m.name)? This frees \(LocalModels.size(m.bytes)). The chats stay.", yes: "Delete") { withAnimation { local.delete(m) } }
-                    }
-                } footer: {
-                    if m == local.all.last { Text("These models run on this iPhone: without internet, for free, and nothing you write leaves it. They know less than large ones and see no photos. The memory is used only while they answer. Download them over Wi-Fi; it goes on while the app is closed.").foregroundStyle(.secondary).padding(.top, 6) }
+            ForEach(local.talkers) { m in
+                card(m.name, m.about, m.bytes, local.state(m), begun: local.begun(m)) { local.fetch(m) } pause: { local.pause(m) } delete: { local.delete(m) } use: {
+                    if let p = phone.chats.provider(Provider.phone) { phone.chats.choose(p, m.name, for: nil) }
+                    phone.newChat()
                 }
-                .animation(.smooth(duration: 0.3), value: local.state(m) == .ready)
             }
+            card(local.painter.name, local.painter.about, local.painter.bytes, local.painterState, begun: local.painter.parts.contains(where: local.begun)) { local.fetchPainter() } pause: { local.pausePainter() } delete: { local.deletePainter() } use: {
+                phone.chats.tools.settings.painter = .init(source: Provider.phone, model: local.painter.name)
+                phone.path = [.settings, .tools]
+            }
+            SwiftUI.Section {} footer: { Text("These models run on this iPhone: without internet, for free, and nothing you write leaves it. They know less than large ones and see no photos. The memory is used only while they work. Download them over Wi-Fi; it goes on while the app is closed.").foregroundStyle(.secondary) }
         }
         .foregroundStyle(Color.ink)
         .navigationTitle("Without internet").navigationBarTitleDisplayMode(.inline)
     }
 
-    private func discard(_ m: LocalModel) -> some View {
-        Sure(label: "Discard the download", question: "Discard what has come of \(m.name)?", yes: "Discard") { withAnimation { phone.chats.local.delete(m) } }
+    private func card(_ name: String, _ about: String, _ bytes: Int64, _ state: LocalModels.State, begun: Bool, fetch: @escaping () -> Void, pause: @escaping () -> Void, delete: @escaping () -> Void, use: @escaping () -> Void) -> some View {
+        let draws = name == phone.chats.local.painter.name
+        let discard = Sure(label: "Discard the download", question: "Discard what has come of \(name)?", yes: "Discard") { withAnimation { delete() } }
+        return SwiftUI.Section {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name).fontWeight(.semibold)
+                Text(about).font(.subheadline).foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 2)
+            switch state {
+            case .none: Button("Download, \(LocalModels.size(bytes))", action: fetch)
+            case .loading(let got):
+                Coming(got: got, all: bytes, runs: true)
+                Button("Pause the download", action: pause)
+            case .paused(let got):
+                Coming(got: got, all: bytes, runs: false)
+                Button("Go on with the download", action: fetch)
+                discard
+            case .checking: HStack(spacing: 10) { ProgressView(); Text("Checking the download").foregroundStyle(.secondary) }
+            case .failed(let why):
+                Text(why).font(.subheadline).foregroundStyle(Color.bad)
+                Button(begun ? "Go on with the download" : "Try again", action: fetch)
+                if begun { discard }
+            case .ready:
+                Button(draws ? "Draw with it" : "Chat with it", action: use)
+                Sure(label: "Delete it", question: "Delete \(name)? This frees \(LocalModels.size(bytes)). The chats stay.", yes: "Delete") { withAnimation { delete() } }
+            }
+        }
+        .animation(.smooth(duration: 0.3), value: state == .ready)
     }
 
     /// How much of a model has come.

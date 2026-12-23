@@ -4,12 +4,13 @@ import Foundation
 import Observation
 
 nonisolated enum Kit: String, CaseIterable, Codable, Identifiable, Sendable {
-    case web, calendar, reminders, health, places, notices, memory, widgets, code
+    case web, pictures, calendar, reminders, health, places, notices, memory, widgets, code
     var id: String { rawValue }
 
     var name: String {
         switch self {
         case .web: "Web"
+        case .pictures: "Pictures"
         case .calendar: "Calendar"
         case .reminders: "Reminders"
         case .health: "Health"
@@ -24,6 +25,7 @@ nonisolated enum Kit: String, CaseIterable, Codable, Identifiable, Sendable {
     var about: String {
         switch self {
         case .web: "Searches, reads pages and PDFs, and sends requests to addresses"
+        case .pictures: "Has pictures drawn by a model made for it"
         case .calendar: "Reads, adds, changes and deletes events"
         case .reminders: "Reads, adds, changes and deletes reminders"
         case .health: "Reads steps, sleep, heart rate and more, and writes weight, water and the like"
@@ -38,6 +40,7 @@ nonisolated enum Kit: String, CaseIterable, Codable, Identifiable, Sendable {
     var icon: String {
         switch self {
         case .web: "globe"
+        case .pictures: "paintbrush"
         case .calendar: "calendar"
         case .reminders: "checklist"
         case .health: "heart"
@@ -56,6 +59,7 @@ nonisolated struct Widget: Codable, Equatable, Sendable { var title: String, htm
 nonisolated struct ToolResult: Sendable {
     var text: String, failed = false
     var widget: Widget?
+    var picture: Data?
 }
 
 /// A question to the user before something is done.
@@ -86,6 +90,7 @@ nonisolated struct ToolSettings: Codable, Equatable, Sendable {
     var keys: [String: String] = [:]
     var memory: [Fact] = []
     var servers: [Server] = []
+    var painter: Painter?
 }
 
 /// Whatever an older or a newer app has written there: what is not understood is left out. These settings lie in one file with
@@ -102,6 +107,7 @@ nonisolated extension ToolSettings {
         keys = read(.keys, keys)
         memory = read(.memory, memory)
         servers = read(.servers, servers)
+        painter = read(.painter, painter)
     }
 }
 
@@ -119,7 +125,8 @@ struct Tool {
 @Observable final class ToolBox {
     var settings = ToolSettings() { didSet { if settings != oldValue { changed() } } }
     @ObservationIgnored var changed: () -> Void = {}
-    @ObservationIgnored private lazy var own: [Tool] = webTools(self) + calendarTools() + reminderTools() + healthTools() + placeTools() + noticeTools() + memoryTools() + [widgetTool, codeTool]
+    @ObservationIgnored var draw: @MainActor (String, Shape) async throws -> Data = { _, _ in throw Failure("Nobody draws here.") }
+    @ObservationIgnored private lazy var own: [Tool] = webTools(self) + pictureTools { [weak self] in try await self?.draw($0, $1) ?? Data() } + calendarTools() + reminderTools() + healthTools() + placeTools() + noticeTools() + memoryTools() + [widgetTool, codeTool]
 
     func has(_ k: Kit) -> Bool { !settings.off.contains(k) }
 

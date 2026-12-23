@@ -28,6 +28,13 @@ nonisolated struct LocalModel: Codable, Identifiable, Equatable, Sendable {
               bytes: 3_416_118_240, sha256: "6bc1f421ba870b01a2efbb6904a28bda0ae3ccde57b18eb5e9203c3db05effe9"),
     ]
 
+    /// What draws, in three files.
+    static let painter = LocalPainter(name: "FLUX.2 klein 4B", about: "By Black Forest Labs. Draws and paints, and makes pictures like photos, with words in them too. About a minute for each.", parts: [
+        .init(id: "flux2-klein-4b", name: "", about: "", address: "https://huggingface.co/unsloth/FLUX.2-klein-4B-GGUF/resolve/a09d5bb51ac4000ccd9643d10e9db3ed14200508/flux-2-klein-4b-Q4_0.gguf", bytes: 2_460_394_048, sha256: "d7d4c306c1ad9568a26d33cfd32a35aefdb180ca134e76e40d7acdf04b7e62f5"),
+        .init(id: "flux2-klein-4b-words", name: "", about: "", address: "https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/22c9fc8a8c7700b76a1789366280a6a5a1ad1120/Qwen3-4B-Q4_K_M.gguf", bytes: 2_497_281_312, sha256: "f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a"),
+        .init(id: "flux2-klein-4b-paint", name: "", about: "", address: "https://huggingface.co/Comfy-Org/flux2-klein-4B/resolve/5b3abca5c0dc1ecd4eaf3340868d09063fc1c965/split_files/vae/flux2-vae.safetensors", bytes: 336_211_292, sha256: "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3"),
+    ])
+
     static func all() -> [LocalModel] {
         #if DEBUG
         if let f = ProcessInfo.processInfo.environment["CODING_MODELS"], let d = f.data(using: .utf8), let m = try? JSONDecoder().decode([LocalModel].self, from: d) { return m }
@@ -37,10 +44,23 @@ nonisolated struct LocalModel: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
+/// A model that draws: several files that are only of use together.
+nonisolated struct LocalPainter: Equatable, Identifiable, Sendable {
+    var id: String { name }
+    let name: String
+    let about: String
+    let parts: [LocalModel]
+    var bytes: Int64 { parts.reduce(0) { $0 + $1.bytes } }
+}
+
 @Observable final class LocalModels {
     enum State: Equatable { case none, loading(Int64), paused(Int64), checking, ready, failed(String) }
 
-    let all: [LocalModel]
+    /// Those one can talk to, …
+    let talkers: [LocalModel]
+    /// … the one that draws, and all files of both.
+    let painter: LocalPainter
+    var all: [LocalModel] { talkers + painter.parts }
     private(set) var states: [String: State] = [:]
     /// It is being put into memory.
     private(set) var waking = false
@@ -64,21 +84,47 @@ nonisolated struct LocalModel: Codable, Identifiable, Equatable, Sendable {
     /// The pieces that are there, as last read from their list.
     @ObservationIgnored private var had: [String: Set<Int>] = [:]
 
-    init(support: URL, all: [LocalModel] = LocalModel.all(), piece: Int64 = 64 << 20, kept: URL? = nil) {
+    init(support: URL, all: [LocalModel] = LocalModel.all(), piece: Int64 = 64 << 20, kept: URL? = nil, painter: LocalPainter = LocalModel.painter) {
         self.kept = kept
+        self.painter = painter
         folder = support.appending(path: "Models", directoryHint: .isDirectory)
-        (self.all, self.piece) = (all, piece)
-        for m in all { states[m.id] = FileManager.default.fileExists(atPath: whole(m).path(percentEncoded: false)) ? .ready : have(m).isEmpty ? State.none : have(m).count == pieces(m) ? .checking : .paused(Int64(have(m).count) * piece) }
+        (self.talkers, self.piece) = (all, piece)
+        for m in self.all { states[m.id] = FileManager.default.fileExists(atPath: whole(m).path(percentEncoded: false)) ? .ready : have(m).isEmpty ? State.none : have(m).count == pieces(m) ? .checking : .paused(Int64(have(m).count) * piece) }
     }
 
-    var ready: [LocalModel] { all.filter { states[$0.id] == .ready } }
+    var ready: [LocalModel] { talkers.filter { states[$0.id] == .ready } }
+    var painters: [LocalPainter] { painter.parts.allSatisfy { states[$0.id] == .ready } ? [painter] : [] }
+    /// How far a picture is that is being drawn.
+    private(set) var drawn: Double?
+
+    /// Its files as one.
+    var painterState: State {
+        let all = painter.parts.map { ($0, state($0)) }
+        for case (_, .failed(let why)) in all { return .failed(why) }
+        let got = all.reduce(Int64(0)) { sum, p in
+            switch p.1 {
+            case .ready, .checking: sum + p.0.bytes
+            case .loading(let n), .paused(let n): sum + n
+            default: sum
+            }
+        }
+        if all.contains(where: { if case .loading = $0.1 { true } else { false } }) { return .loading(got) }
+        if all.allSatisfy({ $0.1 == .ready }) { return .ready }
+        if all.contains(where: { $0.1 == .checking }) { return .checking }
+        return got > 0 ? .paused(got) : .none
+    }
+    func fetchPainter() { painter.parts.forEach(fetch) }
+    func pausePainter() { painter.parts.forEach(pause) }
+    func deletePainter() { painter.parts.forEach(delete) }
+
     func state(_ m: LocalModel) -> State { states[m.id] ?? .none }
     /// Whether a part of it was fetched before.
     func begun(_ m: LocalModel) -> Bool { !have(m).isEmpty }
     /// In a few words, for the settings.
     var summary: String {
         if states.values.contains(where: { if case .loading = $0 { true } else { false } }) { return "Downloading" }
-        return ready.isEmpty ? "No model yet" : ready.map(\.name).joined(separator: ", ")
+        let have = ready.map(\.name) + painters.map(\.name)
+        return have.isEmpty ? "No model yet" : have.joined(separator: ", ")
     }
 
     private nonisolated static func file(_ id: String, _ end: String, in folder: URL) -> URL { folder.appending(path: "\(id).\(end)") }
@@ -405,6 +451,26 @@ nonisolated struct LocalModel: Codable, Identifiable, Equatable, Sendable {
             }
         }
         return out
+    }
+
+    @ObservationIgnored private let brush = Brush()
+
+    /// A picture. The model that talks makes room for it.
+    func draw(_ prompt: String, _ shape: Shape, with name: String) async throws -> Data {
+        guard painters.contains(where: { $0.name == name }) else { throw Failure("The model that draws is not on this iPhone any more. Tell the user to choose another one: Settings, Tools, Draw with.") }
+        guard drawn == nil else { throw Failure("Another picture is being drawn right now. Draw them one after the other.") }
+        guard ProcessInfo.processInfo.physicalMemory > 7_000_000_000 else { throw Failure("This iPhone does not have enough memory to draw.") }
+        sleepIfIdle()
+        let reins = Reins(), p = painter.parts.map(whole), (w, h) = [.square: (640, 640), .portrait: (512, 768), .landscape: (768, 512)][shape]!
+        drawn = 0
+        UIApplication.shared.isIdleTimerDisabled = true
+        defer {
+            drawn = nil
+            UIApplication.shared.isIdleTimerDisabled = answers > 0
+        }
+        return try await withTaskCancellationHandler {
+            try await brush.draw(prompt, width: w, height: h, with: .init(model: p[0], words: p[1], paint: p[2]), reins) { d in Task { @MainActor [weak self] in if self?.drawn != nil { self?.drawn = d } } }
+        } onCancel: { reins.stop() }
     }
 
     private func sleepIfIdle() {

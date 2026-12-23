@@ -23,6 +23,7 @@ struct ToolsScreen: View {
                     }
                 } footer: { Text("iOS asks you before the first use of the calendar, reminders, Health, your place and notifications. What a tool finds goes to the service whose model you chat with.") }
                 SwiftUI.Section {
+                    NavigationLink { PainterScreen() } label: { LabeledContent("Draw with", value: (tools.settings.painter ?? phone.chats.onlyPainter).map { shortModel($0.model) } ?? "Not chosen") }
                     NavigationLink { SearchScreen() } label: { LabeledContent("Search with", value: tools.settings.search.name) }
                     NavigationLink { MemoryScreen() } label: { LabeledContent("What it remembers", value: tools.settings.memory.isEmpty ? "Nothing yet" : "\(tools.settings.memory.count)") }
                     NavigationLink { ServersScreen() } label: { LabeledContent("MCP servers", value: tools.settings.servers.isEmpty ? "None" : "\(tools.settings.servers.count)") }
@@ -32,6 +33,59 @@ struct ToolsScreen: View {
         }
         .toggleStyle(SwitchToggleStyle(tint: .good))
         .navigationTitle("Tools").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Which model draws. The one that talks asks it by itself.
+private struct PainterScreen: View {
+    @Environment(Phone.self) private var phone
+    @State var query = ""
+    @State var trying = false
+    @State var said = ""
+    @State var picture: UIImage?
+
+    var body: some View {
+        let chats = phone.chats, now = chats.tools.settings.painter ?? chats.onlyPainter, name = query.trimmingCharacters(in: .whitespaces)
+        Form {
+            SwiftUI.Section {
+                ForEach(chats.local.painters) { p in row(.init(source: Provider.phone, model: p.name), sub: "Without internet, for free") }
+                if chats.local.painters.isEmpty { NavigationLink(value: Route.local) { Text("Download one that draws without internet") } }
+            } header: { Text("On this iPhone") }
+            ForEach(chats.providers.filter { $0.format == .openai }) { p in
+                let all = p.painters.filter { name.isEmpty || $0.localizedCaseInsensitiveContains(name) }
+                if !all.isEmpty { SwiftUI.Section(p.name) { ForEach(all, id: \.self) { row(.init(source: p.id, model: $0)) } } }
+            }
+            if !name.isEmpty {
+                SwiftUI.Section { ForEach(chats.providers.filter { $0.format == .openai && !$0.painters.contains(name) }) { p in Button("Use \"\(name)\" from \(p.name)") { choose(.init(source: p.id, model: name)); query = "" } } } footer: { Text("For a model that is not in the list: write its name exactly as the service does.") }
+            }
+            if let now {
+                SwiftUI.Section {
+                    Button(trying ? "Drawing" : "Try it") { attempt() }.disabled(trying)
+                    if !said.isEmpty { Text(said).font(.subheadline).foregroundStyle(.secondary) }
+                    if let picture { Image(uiImage: picture).resizable().scaledToFit().clipShape(.rect(cornerRadius: 12)) }
+                } footer: { Text(now.source == Provider.phone ? "Draws a lighthouse." : "Draws a lighthouse. The service charges for it as for any picture.") }
+            }
+        }
+        .searchable(text: $query, prompt: "Search, or write a model's name")
+        .textInputAutocapitalization(.never).autocorrectionDisabled()
+        .navigationTitle("Draw with").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func row(_ p: Painter, sub: String = "") -> some View {
+        Button { choose(p) } label: { Chosen(title: p.model, sub: sub, on: (phone.chats.tools.settings.painter ?? phone.chats.onlyPainter) == p) }
+    }
+    private func choose(_ p: Painter) { withAnimation(.smooth(duration: 0.3)) { (phone.chats.tools.settings.painter, said, picture) = (p, "", nil) } }
+
+    private func attempt() {
+        (trying, said, picture) = (true, "", nil)
+        let began = Date.now
+        Task {
+            defer { trying = false }
+            do {
+                picture = UIImage(data: try await phone.chats.draw("A small white lighthouse on a green cliff at sunset, calm sea, soft light, detailed illustration", .square))
+                said = "It works: \(duration(Date.now.timeIntervalSince(began)))."
+            } catch { said = error.localizedDescription }
+        }
     }
 }
 

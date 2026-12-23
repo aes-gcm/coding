@@ -1,6 +1,7 @@
 App/Made/
 App/Own/
 Engine/
+Brush/
 Info.plist
 coding.xcodeproj/
 build/

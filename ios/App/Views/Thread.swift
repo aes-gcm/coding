@@ -191,30 +191,40 @@ struct Bubble: View {
 }
 
 /// Written while the model was still at work. What a tap does is written on the button, and under the messages what
-/// happens without one.
+/// happens without one. It stands above the message field and not in the conversation: there it would move with the text that
+/// is being written, and a finger would miss it.
 struct Queued: View {
     let messages: [(text: String, images: [UIImage])]
     let note: String
     let now: () -> Void
     let back: () -> Void
+
     var body: some View {
         VStack(alignment: .trailing, spacing: 8) {
             Button(action: now) {
                 Label("Interrupt and send now", systemImage: "arrow.up")
-                    .font(.footnote.weight(.semibold)).padding(.horizontal, 13).frame(minHeight: 34)
-                    .overlay { Capsule().strokeBorder(Color.ink.opacity(0.25)) }.contentShape(.capsule)
+                    .font(.footnote.weight(.semibold)).padding(.horizontal, 14).frame(minHeight: 38).contentShape(.capsule)
             }
-            .buttonStyle(.plain)
-            ForEach(Array(messages.enumerated()), id: \.offset) { _, m in
-                Bubble(text: m.text, images: m.images, dim: true)
-                    .contextMenu {
-                        Button("Interrupt and send now", systemImage: "arrow.up", action: now)
-                        Button("Take it back", systemImage: "arrow.uturn.backward", action: back)
-                    }
+            .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule)
+            // Not more than fits above a keyboard.
+            if messages.count > 2 { Text("\(messages.count - 2) more").font(.caption).foregroundStyle(.secondary).padding(.trailing, 6) }
+            ForEach(Array(messages.enumerated().suffix(2)), id: \.offset) { _, m in
+                HStack(spacing: 8) {
+                    if let i = m.images.first { Image(uiImage: i).resizable().scaledToFill().frame(width: 28, height: 28).clipShape(.rect(cornerRadius: 7)) }
+                    Text(verbatim: m.text.isEmpty ? m.images.count == 1 ? "A photo" : "\(m.images.count) photos" : m.text).lineLimit(2).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .background(Color.card, in: .rect(cornerRadius: 21))
+                .contextMenu {
+                    Button("Interrupt and send now", systemImage: "arrow.up", action: now)
+                    Button("Take it back", systemImage: "arrow.uturn.backward", action: back)
+                }
             }
             Text(note).font(.caption).foregroundStyle(.secondary).padding(.trailing, 6)
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.leading, 60).padding(.trailing, 18).padding(.top, 8)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 }
 

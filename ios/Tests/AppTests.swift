@@ -416,8 +416,25 @@ private func change(_ j: JSON) throws -> SessionChange { try #require(SessionCha
         #expect(throws: Failure.self) { try l.answer("M", [], instructions: "", .off) }
     }
 
+    /// One card for three files: it is ready when all are, and one that fails stops nobody.
+    @Test func severalFilesAreOnePainter() throws {
+        let f = URL.temporaryDirectory.appending(path: UUID().uuidString), models = f.appending(path: "Models")
+        try FileManager.default.createDirectory(at: models, withIntermediateDirectories: true)
+        let p = LocalPainter(name: "P", about: "", parts: ["a", "b"].map { .init(id: $0, name: "", about: "", address: "http://127.0.0.1:9/x", bytes: 4, sha256: "00") })
+        func now() -> LocalModels { LocalModels(support: f, all: [], piece: 2, painter: p) }
+        #expect(now().painterState == .none && now().painters.isEmpty)
+        try Data("abcd".utf8).write(to: models.appending(path: "a.gguf"))
+        try Data("[0]".utf8).write(to: models.appending(path: "b.have"))
+        #expect(now().painterState == .paused(6) && now().painters.isEmpty && now().ready.isEmpty)
+        try Data("abcd".utf8).write(to: models.appending(path: "b.gguf"))
+        let l = now()
+        #expect(l.painterState == .ready && l.painters == [p] && l.summary == "P")
+        l.deletePainter()
+        #expect(l.painterState == .none)
+    }
+
     @Test func theListIsWhole() {
-        for m in LocalModel.all() { #expect(m.sha256.count == 64 && m.bytes > 0 && URL(string: m.address)?.scheme == "https" && !m.id.contains(" ")) }
+        for m in LocalModel.all() + LocalModel.painter.parts { #expect(m.sha256.count == 64 && m.bytes > 0 && URL(string: m.address)?.scheme == "https" && !m.id.contains(" ")) }
         #expect(Set(LocalModel.all().map(\.id)).count == LocalModel.all().count && Set(LocalModel.all().map(\.name)).count == LocalModel.all().count)
     }
 }
@@ -537,5 +554,20 @@ private func change(_ j: JSON) throws -> SessionChange { try #require(SessionCha
         await k2.stop()
         #expect((try? FileManager.default.contentsOfDirectory(atPath: outside.path(percentEncoded: false))) ?? [] == [] && !k2.remembered)
         #expect(!app("three").0.remembered)
+    }
+}
+
+@Suite struct PictureTests {
+    @Test func picturesInEveryForm() async throws {
+        let d = Data([1, 2, 3]), b = d.base64EncodedString()
+        #expect(try await Provider.picture(in: ["data": [["b64_json": .string(b)]]]) == d)
+        #expect(try await Provider.picture(in: ["data": [["url": .string("data:image/png;base64,\(b)")]]]) == d)
+        #expect(try await Provider.picture(in: ["choices": [["message": ["content": "", "images": [["image_url": ["url": .string("data:image/png;base64,\(b)")]]]]]]]) == d)
+        await #expect(throws: Failure.self) { try await Provider.picture(in: ["choices": [["message": ["content": "I cannot draw"]]]]) }
+    }
+
+    @Test func whoDraws() {
+        let p = Provider(models: ["openai/gpt-6", "openai/gpt-image-2", "flux-2/pro", "wan/image-to-video", "topaz/image-upscale", "google/imagen4"])
+        #expect(p.painters == ["openai/gpt-image-2", "flux-2/pro", "google/imagen4"])
     }
 }

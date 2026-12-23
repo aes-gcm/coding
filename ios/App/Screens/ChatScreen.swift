@@ -5,6 +5,8 @@ struct ChatScreen: View {
     @Environment(Phone.self) private var phone
     let chat: Chat
     @State var choosing = false
+    /// The next message is a picture to be made.
+    @State var drawing = false
     @State var renaming = false
     @State var deleting = false
     @State var title = ""
@@ -28,14 +30,19 @@ struct ChatScreen: View {
                 .frame(maxWidth: .infinity).padding(.top, 130).transition(.opacity)
             }
             ForEach(chat.messages) { MessageView(message: $0, chat: chat).transition(.opacity) }
-            if !chat.queued.isEmpty {
-                Queued(messages: chat.queued.map { ($0.text, $0.images.compactMap { UIImage(data: $0.jpeg) }) }, note: "Queued: goes when the answer is done") { chats.sendNow(chat) } back: { back(chats.takeBack(chat)) }
-            }
         } dock: {
             VStack(spacing: 0) {
                 if let a = chat.asks { ToolAskCard(ask: a).id(a.id).transition(.move(edge: .bottom).combined(with: .opacity)) }
-                Composer(draft: phone.draft(chat.id), placeholder: "Message", busy: chat.busy, disabled: chats.choice(chat) == nil, photos: !here,
-                         hosts: phone.hosts, tuning: tuning, tools: Bindable(chats.tools).settings.on) { chats.send($0, to: chat) } stop: { back(chats.interrupt(chat)) }
+                if !chat.queued.isEmpty {
+                    Queued(messages: chat.queued.map { ($0.text, $0.images.compactMap { UIImage(data: $0.jpeg) }) }, note: "Queued: goes when the answer is done") { chats.sendNow(chat) } back: { back(chats.takeBack(chat)) }
+                }
+                Composer(draft: phone.draft(chat.id), placeholder: drawing ? "Describe the picture" : "Message", busy: chat.busy, disabled: chats.choice(chat) == nil && !drawing, photos: !here,
+                         hosts: phone.hosts, tuning: tuning, tools: Bindable(chats.tools).settings.on,
+                         draws: chats.tools.settings.painter == nil && chats.onlyPainter == nil ? nil : $drawing.animation(.smooth(duration: 0.25))) { m in
+                    guard drawing else { return chats.send(m, to: chat) }
+                    drawing = false
+                    return chats.sendPicture(m, to: chat)
+                } stop: { back(chats.interrupt(chat)) }
             }
         }
         .animation(.smooth(duration: 0.3), value: chat.messages.count)
@@ -101,7 +108,7 @@ private struct MessageView: View {
         } else {
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(Deeds.all(message.steps)) { d in
-                    if let w = d.words { MarkdownView(text: w).equatable().copyable(w) } else { DeedsView(deeds: d) }
+                    if let w = d.words { MarkdownView(text: w).equatable().copyable(w) } else { DeedsView(deeds: d, chat: chat) }
                 }
                 .transition(.opacity)
                 // From the first moment, whether the model shows its thoughts or not; but not while a tool is at work.

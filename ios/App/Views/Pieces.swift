@@ -218,46 +218,140 @@ func copy(_ text: String) {
     Phone.shared.say("Copied")
 }
 
-/// Pictures the size of a hand, and whole when they are tapped.
+/// Pictures the size of a hand, or as wide as a message; whole when they are tapped.
 struct Pictures: View {
     let images: [UIImage]
     var trailing = false
+    /// One that was made, and not one that was sent.
+    var large = false
     @State var shown: Shown?
-    struct Shown: Identifiable { let id = UUID(); let image: UIImage }
+    @Namespace private var place
+    struct Shown: Identifiable { let id: Int; let image: UIImage }
 
     var body: some View {
         VStack(alignment: trailing ? .trailing : .leading, spacing: 6) {
-            ForEach(Array(images.enumerated()), id: \.offset) { _, i in
-                Button { shown = Shown(image: i) } label: {
-                    Image(uiImage: i).resizable().scaledToFit().frame(maxWidth: 260, maxHeight: 280).clipShape(.rect(cornerRadius: 16))
+            ForEach(Array(images.enumerated()), id: \.offset) { n, i in
+                let round = RoundedRectangle(cornerRadius: large ? 24 : 16)
+                Button { shown = Shown(id: n, image: i) } label: {
+                    Image(uiImage: i).resizable().scaledToFit()
+                        .clipShape(round).overlay { round.strokeBorder(Color.hairline, lineWidth: 0.5) }
+                        .matchedTransitionSource(id: n, in: place) { $0.clipShape(round) }
                 }
                 .buttonStyle(.plain).accessibilityLabel("Picture")
+                .overlay(alignment: .bottomTrailing) {
+                    if large {
+                        ShareLink(item: Image(uiImage: i), preview: SharePreview("Picture", image: Image(uiImage: i))) {
+                            Image(systemName: "square.and.arrow.up").font(.subheadline.weight(.semibold)).foregroundStyle(.white).frame(width: 40, height: 40).contentShape(.circle)
+                        }
+                        .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle).environment(\.colorScheme, .dark).padding(12).accessibilityLabel("Share the picture")
+                    }
+                }
+                // As wide as the conversation, unless it is so high that it would not fit on the screen.
+                .frame(maxWidth: large ? .infinity : 260, maxHeight: large ? 600 : 280, alignment: trailing ? .trailing : .leading)
             }
         }
-        .fullScreenCover(item: $shown) { s in Viewer(image: s.image) }
+        // It grows out of its place, and goes back there when it is drawn down.
+        .fullScreenCover(item: $shown) { s in Viewer(image: s.image).navigationTransition(.zoom(sourceID: s.id, in: place)) }
+    }
+}
+
+/// One picture on the whole screen: two fingers or two taps bring it nearer, one tap hides everything else.
+private struct Viewer: View {
+    let image: UIImage
+    @Environment(\.dismiss) private var dismiss
+    @State var bare = false
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            Zoom(image: image) { withAnimation(.smooth(duration: 0.2)) { bare.toggle() } }.ignoresSafeArea()
+            VStack {
+                HStack(spacing: 10) {
+                    button("Close", "xmark") { dismiss() }
+                    Spacer()
+                    Menu {
+                        Button("Copy", systemImage: "square.on.square") {
+                            UIPasteboard.general.image = image
+                            Phone.shared.say("Copied")
+                        }
+                    } label: { icon("ellipsis") }.accessibilityLabel("More")
+                    button("Save to Photos", "square.and.arrow.down") { Keepsake.save(image) }
+                    ShareLink(item: Image(uiImage: image), preview: SharePreview("Picture", image: Image(uiImage: image))) {
+                        Text("Share").font(.body.weight(.semibold)).foregroundStyle(.black).padding(.horizontal, 20).frame(height: 46).background(.white, in: .capsule).contentShape(.capsule)
+                    }
+                }
+                Spacer()
+            }
+            .buttonStyle(.plain).padding(.horizontal, 16).padding(.vertical, 6)
+            .opacity(bare ? 0 : 1).allowsHitTesting(!bare)
+        }
+        .toasts()
+        .statusBarHidden(bare)
+        .environment(\.colorScheme, .dark)
     }
 
-    private struct Viewer: View {
+    private func icon(_ name: String) -> some View { Image(systemName: name).font(.body.weight(.semibold)).foregroundStyle(.white).frame(width: 46, height: 46).contentShape(.circle).glassEffect(.regular.interactive(), in: .circle) }
+    private func button(_ label: String, _ name: String, _ action: @escaping () -> Void) -> some View { Button(action: action) { icon(name) }.accessibilityLabel(label) }
+
+    /// iOS moves and brakes a picture best by itself.
+    private struct Zoom: UIViewRepresentable {
         let image: UIImage
-        @Environment(\.dismiss) private var dismiss
-        @State var zoom = 1.0
-        @GestureState var pinch = 1.0
-        var body: some View {
-            GeometryReader { g in
-                ScrollView([.horizontal, .vertical]) {
-                    Image(uiImage: image).resizable().scaledToFit()
-                        .frame(width: g.size.width * max(1, zoom * pinch), height: g.size.height * max(1, zoom * pinch))
+        let tapped: () -> Void
+
+        func makeUIView(context _: Context) -> Sheet { Sheet(image, tapped) }
+        func updateUIView(_ v: Sheet, context _: Context) { v.tapped = tapped }
+
+        final class Sheet: UIScrollView, UIScrollViewDelegate {
+            var tapped: () -> Void
+            private let picture: UIImageView
+            private var had = CGSize.zero
+
+            init(_ i: UIImage, _ t: @escaping () -> Void) {
+                (picture, tapped) = (UIImageView(image: i), t)
+                super.init(frame: .zero)
+                delegate = self
+                (minimumZoomScale, maximumZoomScale) = (1, 5)
+                (showsVerticalScrollIndicator, showsHorizontalScrollIndicator, contentInsetAdjustmentBehavior) = (false, false, .never)
+                picture.contentMode = .scaleAspectFit
+                addSubview(picture)
+                let two = UITapGestureRecognizer(target: self, action: #selector(near)), one = UITapGestureRecognizer(target: self, action: #selector(tap))
+                two.numberOfTapsRequired = 2
+                one.require(toFail: two)
+                addGestureRecognizer(two)
+                addGestureRecognizer(one)
+            }
+            required init?(coder: NSCoder) { nil }
+
+            override func layoutSubviews() {
+                super.layoutSubviews()
+                if bounds.size != had, let i = picture.image, bounds.width > 0 {
+                    had = bounds.size
+                    zoomScale = 1
+                    let k = min(bounds.width / i.size.width, bounds.height / i.size.height)
+                    picture.frame.size = .init(width: i.size.width * k, height: i.size.height * k)
+                    contentSize = picture.frame.size
                 }
-                .defaultScrollAnchor(.center)
-                .scrollIndicators(.hidden)
-                .gesture(MagnifyGesture().updating($pinch) { v, s, _ in s = v.magnification }.onEnded { zoom = min(6, max(1, zoom * $0.magnification)) })
-                .onTapGesture(count: 2) { withAnimation(.snappy) { zoom = zoom > 1 ? 1 : 2.5 } }
+                // In the middle, as long as it is smaller than the screen.
+                picture.frame.origin = .init(x: max(0, (bounds.width - picture.frame.width) / 2), y: max(0, (bounds.height - picture.frame.height) / 2))
             }
-            .background(.black).ignoresSafeArea()
-            .overlay(alignment: .topTrailing) {
-                Button("Close", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly).buttonStyle(.glass).controlSize(.large).padding()
+            func viewForZooming(in _: UIScrollView) -> UIView? { picture }
+            func scrollViewDidZoom(_: UIScrollView) { setNeedsLayout() }
+            /// As it lies there it does not scroll: a finger that draws it down closes it.
+            override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { g === panGestureRecognizer && zoomScale <= 1.01 ? false : super.gestureRecognizerShouldBegin(g) }
+
+            @objc private func tap() { tapped() }
+            @objc private func near(_ g: UITapGestureRecognizer) {
+                if zoomScale > 1.01 { return setZoomScale(1, animated: true) }
+                let p = g.location(in: picture), w = bounds.width / 2.5, h = bounds.height / 2.5
+                zoom(to: .init(x: p.x - w / 2, y: p.y - h / 2, width: w, height: h), animated: true)
             }
-            .environment(\.colorScheme, .dark)
         }
     }
+}
+
+/// Into the photos of the phone, and says whether it is there.
+final class Keepsake: NSObject {
+    private static let one = Keepsake()
+    static func save(_ i: UIImage) { UIImageWriteToSavedPhotosAlbum(i, one, #selector(done), nil) }
+    @objc private func done(_: UIImage, error: (any Error)?, context _: UnsafeRawPointer) { Phone.shared.say(error == nil ? "Saved to Photos" : "Not saved. Allow it: Settings of iOS, Apps, coding, Photos.") }
 }

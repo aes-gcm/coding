@@ -26,6 +26,11 @@ change them, read and write Health, find places and the weather, set notificatio
 JavaScript to count, and show small widgets made of HTML. More comes from MCP servers that are reached by an address. The app
 asks before something is deleted or sent. Health needs a certificate that includes HealthKit.
 
+It can also have pictures made. A model that talks does not draw: it writes a prompt and hands it to a model that does, chosen
+in Settings, Tools, Draw with: one of a service (OpenAI's request for pictures, or a chat that answers with one), or FLUX.2
+klein on the phone itself, which needs about 5 GB and a minute or so for each. "Make a picture" behind the plus draws what is
+written without a model in between.
+
 Siri and the Action button can start a chat or a session, and other apps can hand over a picture or a text ("Share").
 
 When the app is deleted, iOS deletes everything in it. Who signs it anew from time to time can turn on Settings, Keep my data:
@@ -38,7 +43,7 @@ signed with. The web app has them.
 
 ## Installing it
 
-`ios/build.sh` (Xcode 26, `brew install xcodegen`) makes `ios/build/coding.ipa`, which is signed by nobody. Then either
+`ios/build.sh` (Xcode 26, `brew install xcodegen cmake ninja`) makes `ios/build/coding.ipa`, which is signed by nobody. Then either
 
 - sign it with a certificate of your own (a `.p12` with its `.mobileprovision`) in a signing app on the iPhone. Do not use
   a website that signs for you: whoever signs the app can change it, and it can control your computers; or
@@ -84,8 +89,9 @@ Face ID, as the app stands behind the lock of the phone.
 
 ## How it is made
 
-`ios/project.yml` describes the project, `ios/assets.mjs` draws the icon from the mark of the terminal. No packages, and one
-library: llama.cpp, for models on the phone. `ios/engine.sh` fetches one certain published build and checks its sum.
+`ios/project.yml` describes the project, `ios/assets.mjs` draws the icon from the mark of the terminal. No packages, and two
+libraries for models on the phone: llama.cpp, of which `ios/engine.sh` fetches one certain published build, and
+stable-diffusion.cpp, which `ios/brush.sh` builds from certain sources, as nobody publishes it for iPhones. Both check sums.
 
 - `Core`: `Noise.swift` and `Link.swift` (the protocol), `Wire.swift` (one socket, away from the main thread), `Host.swift`
   (one computer), `Mirror.swift` (one open session), `Talk.swift` (a conversation on the screen, which goes from new, or a
@@ -103,6 +109,11 @@ library: llama.cpp, for models on the phone. `ios/engine.sh` fetches one certain
   service that refuses tools is asked without them. What was done is kept in the message as `Step`s.
 - After the last message of the user the engine keeps a copy of the changing part of the model's memory. The next question
   starts from there, so only what is new has to be read, however long the conversation is.
+- `Brush.swift` draws with stable-diffusion.cpp. Its three files are only mapped into memory (0.3 GB instead of 3.6 count
+  against the limit), and everything is given back after each picture. The model that talks is put to sleep before.
+- Both libraries have ggml inside, in different versions. So `brush.sh` hides everything but the functions of the library.
+- The queue ("Interrupt and send now") stands above the message field and not in the conversation: there it moved with the
+  text that was being written, and a finger missed it.
 - More models: put a list like `LocalModel.known`, as JSON, into `ios/App/Own/own-models.json` (not in the repository)
   before building. The families Gemma 4 and Qwen 3 are known (`Script` in `Engine.swift`), as `.gguf` files.
 - What an agent does between two things it says is one quiet line (`Steps.swift`); a tap opens a panel with every step, and
@@ -112,7 +123,7 @@ library: llama.cpp, for models on the phone. `ios/engine.sh` fetches one certain
   with every frame, and holds the place when older entries come in above. What comes in fades in after what goes has gone.
 - A conversation is not a lazy list: heights that are guessed make it jump. Every entry is an object of its own, so new
   text draws one entry again.
-- llama.cpp is published for real iPhones only: in the simulator a model on the phone says so instead of answering.
+- The two libraries are there for real iPhones only: in the simulator a model on the phone says so instead of working.
 - The simulator has no keys that ask for Face ID, so there the question is separate from the signature. Try changes of
   `Vault.swift` on a real iPhone.
 

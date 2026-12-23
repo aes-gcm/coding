@@ -308,6 +308,15 @@ nonisolated struct Provider: Codable, Identifiable, Equatable, Sendable {
         return out
     }
 
+    /// One answer that comes as a whole.
+    @concurrent func fetch(_ r: URLRequest) async throws -> JSON {
+        let (data, response) = try await Self.session.data(for: r)
+        try await Self.check(response) { data }
+        let j = try JSON.parse(data)
+        if !j["error"].isNull { throw Failure(Self.reason(j) ?? "The service reported an error.") }
+        return j
+    }
+
     /// Ask what it offers. Also shows whether the address and the key are right.
     @concurrent func ask() async throws -> [String] {
         let (data, response) = try await Self.session.data(for: try request("models"))

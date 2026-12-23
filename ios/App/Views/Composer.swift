@@ -128,6 +128,8 @@ struct Composer: View {
     var tuning: Tuning?
     /// Whether a model may use tools: turned on and off right here.
     var tools: Binding<Bool>?
+    /// What is written is drawn, and not answered.
+    var draws: Binding<Bool>?
     var talkAtOnce = false
     /// Gets the message at once; when it answers false, the message comes back into the field.
     let send: (Outgoing) async -> Bool
@@ -159,7 +161,7 @@ struct Composer: View {
                             microphone
                             action
                         }
-                        .padding(.leading, photos || talk != nil ? 4 : 10)
+                        .padding(.leading, photos || talk != nil || draws != nil ? 4 : 10)
                     }
                 } else {
                     HStack(alignment: .bottom, spacing: 0) {
@@ -226,22 +228,25 @@ struct Composer: View {
     }
 
     @ViewBuilder private var left: some View {
-        if talk != nil { round("Discard what was said", "xmark") { voice.cancel() } } else if photos { adder }
+        if talk != nil { round("Discard what was said", "xmark") { voice.cancel() } } else if photos || draws != nil { adder }
     }
 
     private var adder: some View {
         Menu {
-            Button("Photos", systemImage: "photo.on.rectangle") { picking = true }
-            if UIImagePickerController.isSourceTypeAvailable(.camera) { Button("Camera", systemImage: "camera") { camera = true } }
-            Button("Files", systemImage: "folder") { files = true }
+            if photos {
+                Button("Photos", systemImage: "photo.on.rectangle") { picking = true }
+                if UIImagePickerController.isSourceTypeAvailable(.camera) { Button("Camera", systemImage: "camera") { camera = true } }
+                Button("Files", systemImage: "folder") { files = true }
+            }
+            if let draws { SwiftUI.Section { Toggle("Make a picture", systemImage: "paintbrush", isOn: draws) } }
             if let tools { SwiftUI.Section { Toggle("Use tools", systemImage: "wrench.and.screwdriver", isOn: tools) } }
-            if UIPasteboard.general.hasImages {
+            if photos, UIPasteboard.general.hasImages {
                 Button("Paste the picture", systemImage: "doc.on.clipboard") {
                     guard let d = UIPasteboard.general.image?.jpegData(compressionQuality: 0.95) else { return }
                     Task { await phone.attempt { try await draft.add(picture: d) } }
                 }
             }
-        } label: { icon("plus") }
+        } label: { icon(draws?.wrappedValue == true ? "paintbrush.fill" : "plus") }
             .accessibilityLabel("Add photos").disabled(disabled)
     }
 

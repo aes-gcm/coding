@@ -109,7 +109,6 @@ struct TalkScreen: View {
             if let e = talk.echo { Bubble(text: e.text, images: e.images.compactMap { UIImage(data: $0.jpeg) }).transition(.opacity) }
             if talk.opening { Opening(name: host.name) }
             if let s = talk.state {
-                if !s.queued.isEmpty { Queued(messages: s.queued.map { ($0, []) }, note: "Queued: the agent reads it at its next step") { Task { await talk.sendNow() } } back: { Task { await talk.unqueue() } } }
                 ForEach(s.agents) { a in
                     HStack(spacing: 10) {
                         ProgressView().controlSize(.small)
@@ -142,10 +141,11 @@ struct TalkScreen: View {
                 if let w = a.inWords { Composer(draft: phone.draft("ask-\(a.id)"), placeholder: w.placeholder, photos: false, hosts: voices, guarded: true) { await talk.answer(a, w.value($0.text)) }.id(a.id) }
             } else {
                 if talk.isNew, !talk.opening { chips }
+                if let s = talk.state, !s.queued.isEmpty { Queued(messages: s.queued.map { ($0, []) }, note: "Queued: the agent reads it at its next step") { Task { await talk.sendNow() } } back: { Task { await talk.unqueue() } } }
                 Composer(draft: phone.draft(talk.draftId), placeholder: placeholder, busy: talk.state?.busy == true, disabled: !ready || talk.opening || (talk.isNew ? talk.startFolder.isEmpty : !talk.here), hosts: voices, guarded: true, tuning: tuning, talkAtOnce: talk.talkAtOnce) { await talk.send($0) } stop: { Task { await talk.interrupt() } }
             }
         }
-        .animation(.smooth(duration: 0.4), value: talk.ask?.id).animation(.smooth(duration: 0.3), value: talk.isNew)
+        .animation(.smooth(duration: 0.4), value: talk.ask?.id).animation(.smooth(duration: 0.3), value: talk.isNew).animation(.smooth(duration: 0.3), value: talk.state?.queued.count)
     }
 
     private var tuning: Tuning {

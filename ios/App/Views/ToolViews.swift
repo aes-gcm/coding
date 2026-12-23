@@ -21,6 +21,7 @@ struct Deeds: Identifiable {
 struct DeedsView: View {
     @Environment(Phone.self) private var phone
     let deeds: Deeds
+    let chat: Chat
     @State var open = false
 
     var body: some View {
@@ -41,7 +42,7 @@ struct DeedsView: View {
                 if let c = s.call {
                     Button { open = true } label: {
                         HStack(spacing: 8) {
-                            Text(tools.line(c, now: true)).lineLimit(1).modifier(Shimmer())
+                            Text(tools.line(c, now: true) + (c.name == "make_picture" ? phone.chats.local.drawn.map { $0 > 0 ? ", \(Int($0 * 100))%" : "" } ?? "" : "")).lineLimit(1).modifier(Shimmer()).contentTransition(.numericText())
                             Clock(since: s.date).font(.footnote).layoutPriority(1)
                             chevron
                         }
@@ -50,6 +51,7 @@ struct DeedsView: View {
                     .transition(.opacity)
                 }
             }
+            ForEach(deeds.steps) { s in if let p = s.picture { Drawn(file: phone.chats.photo(p, in: chat)).id(p).transition(.opacity) } }
             ForEach(deeds.steps) { s in if let w = s.widget { WidgetView(widget: w).transition(.opacity) } }
         }
         .buttonStyle(.plain).font(.callout).foregroundStyle(.secondary)
@@ -59,6 +61,25 @@ struct DeedsView: View {
     }
 
     private var chevron: some View { Image(systemName: "chevron.right").font(.caption.weight(.semibold)) }
+}
+
+/// A picture that was made: whole when it is tapped, and to be kept elsewhere.
+private struct Drawn: View {
+    let file: URL
+    @State var image: UIImage?
+    var body: some View {
+        ZStack {
+            if let image {
+                Pictures(images: [image], large: true)
+                    .contextMenu {
+                        Button("Save to Photos", systemImage: "arrow.down.to.line") { Keepsake.save(image) }
+                        Button("Copy", systemImage: "square.on.square") { UIPasteboard.general.image = image; Phone.shared.say("Copied") }
+                        ShareLink(item: Image(uiImage: image), preview: SharePreview("Picture", image: Image(uiImage: image)))
+                    }
+            } else { RoundedRectangle(cornerRadius: 24).fill(Color.card).frame(height: 380) }
+        }
+        .task { image = UIImage(contentsOfFile: file.path(percentEncoded: false)) }
+    }
 }
 
 private struct DeedsSheet: View {
