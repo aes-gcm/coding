@@ -23,6 +23,9 @@ nonisolated struct LocalModel: Codable, Identifiable, Equatable, Sendable {
         .init(id: "gemma-4-e2b", name: "Gemma 4 E2B", about: "By Google. For texts, translations and questions, in many languages.",
               address: "https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/resolve/675cff42a74c774d6cb76f76d8eacb49b48c9b93/gemma-4-E2B_q4_0-it.gguf",
               bytes: 3_349_516_256, sha256: "fa401b55b07ee70a54c6dae3903c783a6e65064312529ea57175cb5f8dec6634"),
+        .init(id: "gemma-4-e2b-uncensored", name: "Gemma 4 E2B uncensored", about: "The same model without its refusals.",
+              address: "https://huggingface.co/huihui-ai/Huihui-gemma-4-E2B-it-qat-q4_0-unquantized-abliterated-GGUF/resolve/e38a3cdcf55879424c971d0961ea70b82870b989/Huihui-gemma-4-E2B-it-qat-q4_0-unquantized-abliterated-Q4_K.gguf",
+              bytes: 3_416_118_240, sha256: "6bc1f421ba870b01a2efbb6904a28bda0ae3ccde57b18eb5e9203c3db05effe9"),
     ]
 
     static func all() -> [LocalModel] {
@@ -42,7 +45,9 @@ nonisolated struct LocalModel: Codable, Identifiable, Equatable, Sendable {
     /// It is being put into memory.
     private(set) var waking = false
 
+    /// Downloads, and the models as long as the user has no folder of their own for them (Keep.swift).
     @ObservationIgnored private let folder: URL
+    @ObservationIgnored private var kept: URL?
     @ObservationIgnored private let piece: Int64
     @ObservationIgnored private let engine = Engine()
     @ObservationIgnored private var awake: String?
@@ -59,10 +64,11 @@ nonisolated struct LocalModel: Codable, Identifiable, Equatable, Sendable {
     /// The pieces that are there, as last read from their list.
     @ObservationIgnored private var had: [String: Set<Int>] = [:]
 
-    init(support: URL, all: [LocalModel] = LocalModel.all(), piece: Int64 = 64 << 20) {
+    init(support: URL, all: [LocalModel] = LocalModel.all(), piece: Int64 = 64 << 20, kept: URL? = nil) {
+        self.kept = kept
         folder = support.appending(path: "Models", directoryHint: .isDirectory)
         (self.all, self.piece) = (all, piece)
-        for m in all { states[m.id] = FileManager.default.fileExists(atPath: file(m, "gguf").path(percentEncoded: false)) ? .ready : have(m).isEmpty ? State.none : have(m).count == pieces(m) ? .checking : .paused(Int64(have(m).count) * piece) }
+        for m in all { states[m.id] = FileManager.default.fileExists(atPath: whole(m).path(percentEncoded: false)) ? .ready : have(m).isEmpty ? State.none : have(m).count == pieces(m) ? .checking : .paused(Int64(have(m).count) * piece) }
     }
 
     var ready: [LocalModel] { all.filter { states[$0.id] == .ready } }
@@ -77,6 +83,49 @@ nonisolated struct LocalModel: Codable, Identifiable, Equatable, Sendable {
 
     private nonisolated static func file(_ id: String, _ end: String, in folder: URL) -> URL { folder.appending(path: "\(id).\(end)") }
     private func file(_ m: LocalModel, _ end: String) -> URL { Self.file(m.id, end, in: folder) }
+    /// The model itself, wherever it is.
+    private func whole(_ m: LocalModel) -> URL {
+        if let k = kept.map({ Self.file(m.id, "gguf", in: $0) }), FileManager.default.fileExists(atPath: k.path(percentEncoded: false)) { return k }
+        return file(m, "gguf")
+    }
+
+    /// Into the folder that stays when the app is deleted. On the same disk this takes no time, however large it is.
+    private func moveOut(_ m: LocalModel) {
+        guard let kept else { return }
+        try? FileManager.default.createDirectory(at: kept, withIntermediateDirectories: true)
+        try? FileManager.default.moveItem(at: file(m, "gguf"), to: Self.file(m.id, "gguf", in: kept))
+    }
+
+    /// Not kept any more: the models come back into the app.
+    func leave() {
+        for m in all where state(m) == .ready {
+            let inside = file(m, "gguf")
+            if whole(m) != inside {
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try? FileManager.default.moveItem(at: whole(m), to: inside)
+            }
+        }
+        kept = nil
+        for m in all where state(m) == .ready && !FileManager.default.fileExists(atPath: file(m, "gguf").path(percentEncoded: false)) { states[m.id] = State.none }
+    }
+
+    /// The user has chosen such a folder, What is in it already is looked at before it is used.
+    func keep(in new: URL?) {
+        kept = new
+        for m in all {
+            if state(m) == .ready { moveOut(m) } else if let new, [.none].contains(state(m)) || { if case .paused = state(m) { true } else { false } }() {
+                let f = Self.file(m.id, "gguf", in: new)
+                guard ((try? f.resourceValues(forKeys: [.fileSizeKey]))?.fileSize).map(Int64.init) == m.bytes else { continue }
+                states[m.id] = .checking
+                Task {
+                    let right = await Self.sum(of: f) == m.sha256
+                    states[m.id] = right ? .ready : State.none
+                    if right { for end in ["part", "have"] { try? FileManager.default.removeItem(at: file(m, end)) } }
+                }
+            }
+        }
+    }
+
     fileprivate nonisolated static func have(_ id: String, in folder: URL) -> Set<Int> { (try? Data(contentsOf: file(id, "have", in: folder))).flatMap { try? JSONDecoder().decode(Set<Int>.self, from: $0) } ?? [] }
     private func have(_ m: LocalModel) -> Set<Int> { Self.have(m.id, in: folder) }
     private func pieces(_ m: LocalModel) -> Int { Int((m.bytes + piece - 1) / piece) }
@@ -207,6 +256,7 @@ nonisolated struct LocalModel: Codable, Identifiable, Equatable, Sendable {
 
     func delete(_ m: LocalModel) {
         drop(m)
+        try? FileManager.default.removeItem(at: whole(m))
         for end in ["gguf", "part", "have"] { try? FileManager.default.removeItem(at: file(m, end)) }
         states[m.id] = State.none
         if awake == m.id { sleepIfIdle() }
@@ -257,6 +307,7 @@ nonisolated struct LocalModel: Codable, Identifiable, Equatable, Sendable {
                 guard right else { throw Failure("The download was damaged. Try it again.") }
                 try FileManager.default.moveItem(at: part, to: whole)
                 try? FileManager.default.removeItem(at: file(m, "have"))
+                moveOut(m)
                 states[m.id] = .ready
             } catch {
                 for end in ["part", "have"] { try? FileManager.default.removeItem(at: file(m, end)) }
@@ -326,7 +377,7 @@ nonisolated struct LocalModel: Codable, Identifiable, Equatable, Sendable {
     func answer(_ name: String, _ turns: [Provider.Turn], instructions: String, _ thinking: Provider.Thinking) throws -> AsyncThrowingStream<Provider.Piece, any Error> {
         guard let m = ready.first(where: { $0.name == name }) else { throw Failure("\(name) is not on this iPhone any more. Choose another model.") }
         let (out, to) = AsyncThrowingStream.makeStream(of: Provider.Piece.self)
-        let (reins, file, engine) = (Reins(), file(m, "gguf"), engine)
+        let (reins, file, engine) = (Reins(), whole(m), engine)
         to.onTermination = { if case .cancelled = $0 { reins.stop() } }
         rest?.cancel()
         answers += 1

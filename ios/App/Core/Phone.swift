@@ -14,6 +14,8 @@ enum Route: Hashable {
     case providers
     case voice
     case local
+    case tools
+    case keep
     case settings
     case computer(String)
     case link
@@ -35,6 +37,8 @@ enum Route: Hashable {
 @Observable final class Phone {
     static let shared = Phone()
     let chats: Chats
+    /// The folder that stays when the app is deleted, if there is one.
+    let keep: Keep
     /// As on the computer (idleMinutes in src/remote/store.ts).
     private static let idle: TimeInterval = 15 * 60
 
@@ -68,7 +72,9 @@ enum Route: Hashable {
     private init() {
         let test = Self.testFolder
         var say: (String) -> Void = { _ in }
-        chats = Chats(documents: test ?? .documentsDirectory, support: test ?? .applicationSupportDirectory.appending(path: "coding", directoryHint: .isDirectory)) { say($0) }
+        let support = test ?? .applicationSupportDirectory.appending(path: "coding", directoryHint: .isDirectory)
+        keep = Keep(support: support, account: test.map(\.lastPathComponent) ?? "folder")
+        chats = Chats(documents: test ?? .documentsDirectory, support: support, keep: keep) { say($0) }
         half = UserDefaults.standard.string(forKey: "half").flatMap(Half.init) ?? .chat
         say = { [weak self] in self?.say($0) }
     }
@@ -117,10 +123,10 @@ enum Route: Hashable {
                 try? await Task.sleep(for: .milliseconds(500))
             }
         }
-        for h in vault!.hosts { add(h) }
-        chosen = vault!.chosen ?? ""
-        if host(chosen) == nil { chosen = hosts.first?.id ?? "" }
+        vault!.saved = { [keep] in keep.seal("computers", $0) }
+        takeHosts()
         loaded = true
+        if keep.lost { say("The folder \(Keep.name) is gone. Choose one again: Settings, Keep my data.") }
         network.pathUpdateHandler = { [weak self] p in
             guard p.status == .satisfied else { return }
             Task { @MainActor in self?.wake() }
@@ -138,6 +144,34 @@ enum Route: Hashable {
         }
         // Face ID only for the computers: a chat does not need them.
         if half == .code { await unlock(auto: true) }
+    }
+
+    private func takeHosts() {
+        for h in vault?.hosts ?? [] where host(h.id) == nil { add(h) }
+        chosen = vault?.chosen ?? ""
+        if host(chosen) == nil { chosen = hosts.first?.id ?? "" }
+    }
+
+    /// The user has opened a folder of their own. What it holds comes back, and from now on everything is kept there.
+    func keep(in folder: URL) async {
+        await attempt {
+            try keep.open(folder)
+            let came = await chats.bringTogether(), had = hosts.count
+            if let vault {
+                if let d = keep.unseal("computers") { try? vault.restore(d) }
+                takeHosts()
+                keep.seal("computers", vault.all)
+            }
+            let n = [(came.chats, "chat"), (came.services, "service"), (hosts.count - had, "computer")].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)\($0.0 == 1 ? "" : "s")" }
+            say(n.isEmpty ? "Everything is kept there from now on" : "Back again: \(n.joined(separator: ", "))")
+        }
+    }
+
+    /// From now on everything goes with the app when it is deleted.
+    func stopKeeping() async {
+        chats.local.leave()
+        await keep.stop()
+        say("Off. The folder is deleted, and everything is only in the app.")
     }
 
     /// Tests keep their things to themselves.

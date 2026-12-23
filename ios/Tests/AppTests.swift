@@ -224,7 +224,7 @@ private func change(_ j: JSON) throws -> SessionChange { try #require(SessionCha
                 switch p {
                 case .text(let x): text += x
                 case .thinking(let x): thinking += x
-                case .cut: break
+                default: break
                 }
             }
             return (thinking, text)
@@ -256,7 +256,7 @@ private func change(_ j: JSON) throws -> SessionChange { try #require(SessionCha
     @Test func keptAndReadAgain() async throws {
         let f = folder()
         defer { try? FileManager.default.removeItem(at: f) }
-        let a = Chats(documents: f.appending(path: "d"), support: f.appending(path: "s")) { Issue.record("\($0)") }
+        let a = Chats(documents: f.appending(path: "d"), support: f.appending(path: "s"), keep: Keep(support: f.appending(path: "s"), account: f.lastPathComponent)) { Issue.record("\($0)") }
         await a.load()
         // Nobody listens there: the answer is an error, and that is kept too.
         a.put(Provider(id: "p", name: "P", address: "http://127.0.0.1:9/v1", models: ["m"]))
@@ -275,7 +275,7 @@ private func change(_ j: JSON) throws -> SessionChange { try #require(SessionCha
         #expect(c.messages.map(\.text) == ["Hello there", "Wait, again", "", "And this", ""], "sent when the answer had ended")
         #expect(c.messages[2].error != nil && c.messages[4].error != nil && c.title == "Hello there")
         a.instructions = "Be brief"
-        let b = Chats(documents: f.appending(path: "d"), support: f.appending(path: "s")) { Issue.record("\($0)") }
+        let b = Chats(documents: f.appending(path: "d"), support: f.appending(path: "s"), keep: Keep(support: f.appending(path: "s"), account: f.lastPathComponent)) { Issue.record("\($0)") }
         await b.load()
         #expect(b.all.map(\.title) == ["Hello there"] && b.all[0].messages.count == 5 && b.instructions == "Be brief" && b.providers == a.providers)
         #expect(b.find("HELLO the").count == 1 && b.find("nothing").isEmpty)
@@ -419,5 +419,123 @@ private func change(_ j: JSON) throws -> SessionChange { try #require(SessionCha
     @Test func theListIsWhole() {
         for m in LocalModel.all() { #expect(m.sha256.count == 64 && m.bytes > 0 && URL(string: m.address)?.scheme == "https" && !m.id.contains(" ")) }
         #expect(Set(LocalModel.all().map(\.id)).count == LocalModel.all().count && Set(LocalModel.all().map(\.name)).count == LocalModel.all().count)
+    }
+}
+
+@Suite struct ToolTests {
+    private let call = Provider.Call(id: "c1", name: "web_search", input: "{\"query\":\"tea\"}", output: "Tea is nice", failed: false)
+    private let offer = Provider.Offer(name: "web_search", about: "Search", input: schema(["query": text("What")], ["query"]))
+
+    @Test func callsGoBackAsTheServiceWantsThem() {
+        let turns: [Provider.Turn] = [.init(user: true, text: "Tea?"), .init(user: false, text: "", rounds: [.init(text: "I look.", calls: [call], thinking: "Hm", signature: "s")])]
+        let o = Provider().body(model: "m", instructions: "", turns: turns, tools: [offer])
+        #expect(o["tools"].array[0]["function"]["name"] == "web_search" && o["tools"].array[0]["function"]["parameters"]["required"].strings == ["query"])
+        let m = o["messages"].array
+        #expect(m.count == 3 && m[1]["content"] == "I look." && m[1]["reasoning_content"] == "Hm" && m[1]["tool_calls"].array[0]["function"]["arguments"] == "{\"query\":\"tea\"}")
+        #expect(m[2] == ["role": "tool", "tool_call_id": "c1", "content": "Tea is nice"])
+        let a = Provider(format: .anthropic).body(model: "m", instructions: "", turns: turns, tools: [offer])
+        #expect(a["tools"].array[0]["input_schema"]["type"] == "object")
+        #expect(a["messages"].array[1]["content"].array.map { $0["type"].string } == ["thinking", "text", "tool_use"] && a["messages"].array[1]["content"].array[2]["input"]["query"] == "tea")
+        #expect(a["messages"].array[2]["role"] == "user" && a["messages"].array[2]["content"].array[0]["tool_use_id"] == "c1")
+        // Without tools nothing of them may be said, only the words are left.
+        let w = Provider().body(model: "m", instructions: "", turns: turns + [.init(user: true, text: "And?")])
+        #expect(w["tools"].isNull && w["messages"].array.count == 3 && w["messages"].array[1] == ["role": "assistant", "content": "I look."])
+    }
+
+    @Test func callsComeInParts() throws {
+        func p(_ s: String) throws -> [Provider.Piece] { try Provider.pieces(of: JSON.parse(Data(s.utf8))) }
+        #expect(try p(#"{"choices":[{"delta":{"tool_calls":[{"index":1,"id":"a","function":{"name":"x","arguments":""}}]}}]}"#) == [.call(1, id: "a", name: "x", input: "")])
+        #expect(try p(#"{"choices":[{"delta":{"tool_calls":[{"index":1,"id":"","function":{"arguments":"{\"q\""}}]}}]}"#) == [.call(1, id: nil, name: nil, input: "{\"q\"")])
+        #expect(try p(#"{"choices":[{"delta":{"tool_calls":[{"id":"b","function":{"name":"y","arguments":{"n":1}}}]}}]}"#) == [.call(0, id: "b", name: "y", input: "{\"n\":1}")])
+        #expect(try p(#"{"type":"content_block_start","index":2,"content_block":{"type":"tool_use","id":"t","name":"z","input":{}}}"#) == [.call(2, id: "t", name: "z", input: "")])
+        #expect(try p(#"{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{}"}}"#) == [.call(2, id: nil, name: nil, input: "{}")])
+        #expect(try p(#"{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"s"}}"#) == [.signature("s")])
+    }
+
+    @Test func resultsOfDuckDuckGo() {
+        let html = #"""
+        <div class="result results_links results_links_deep result--ad"><a class="result__a" href="https://ad.example">Ad</a></div>
+        <div class="result results_links results_links_deep web-result"><h2><a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fa%3Fb%3D1&amp;rut=x">Green &amp; <b>black</b> tea</a></h2>
+        <a class="result__snippet" href="x">It&#x27;s <b>good</b> &mdash; really</a></div>
+        """#
+        #expect(Search.results(html) == [.init(title: "Green & black tea", url: "https://example.com/a?b=1", text: "It's good — really")])
+    }
+
+    @Test func timesAsModelsWriteThem() throws {
+        let c = Calendar.current, d = try Moment.read("2026-12-24T15:00")
+        #expect(!d.day && c.component(.hour, from: d.date) == 15 && c.component(.day, from: d.date) == 24)
+        #expect(try Moment.read("2026-12-24").day)
+        #expect(try Moment.read("2026-12-24T15:00:00Z").date == Date(timeIntervalSince1970: 1_798_124_400))
+        #expect(throws: Failure.self) { try Moment.read("tomorrow") }
+        let s = try Moment.span(["from": "2026-12-24", "to": "2026-12-24"], days: 7)
+        #expect(s.duration == 86400)
+    }
+
+    @Test func serversFromAConfiguration() throws {
+        let s = try Server.read(#"{"mcpServers":{"My store":{"url":"https://a.example/mcp","headers":{"X-Key":"k"}},"local":{"command":"npx"}}}"#)
+        #expect(s.map(\.name) == ["My store"] && s[0].headers == ["X-Key": "k"] && s[0].offered("find item") == "My_store_find_item" && Server(name: "Склад").offered("find") == "Sklad_find")
+        #expect(throws: Failure.self) { try Server.read(#"{"mcpServers":{"local":{"command":"npx"}}}"#) }
+        #expect(try Server.read(#"{"url":"https://b.example/mcp"}"#)[0].name == "b.example")
+    }
+
+    @MainActor @Test func wordsAndWishes() async throws {
+        let b = ToolBox()
+        #expect(b.offers.count > 20 && Set(b.offers.map(\.name)).count == b.offers.count)
+        #expect(b.summary([call]) == "Searched the web for tea" && b.summary([call, call, .init(id: "", name: "open_page", input: #"{"url":"https://www.a.example/x"}"#)]) == "Searched the web 2 times, read a page")
+        b.settings.off = [.web]
+        #expect(!b.offers.contains { $0.name == "web_search" })
+        #expect(await b.run(call).failed)
+        b.settings.off = []
+        #expect(b.question(.init(id: "", name: "http_request", input: #"{"url":"https://a.example","method":"post"}"#)) == "Send this POST request to a.example?")
+        #expect(b.question(.init(id: "", name: "http_request", input: #"{"url":"https://a.example"}"#)) == nil)
+        b.settings.asks = false
+        #expect(b.question(.init(id: "", name: "http_request", input: #"{"url":"https://a.example","method":"post"}"#)) == nil)
+        #expect(await b.run(.init(id: "", name: "remember", input: #"{"text":"Likes tea"}"#)).failed == false)
+        #expect(b.words.contains("Likes tea"))
+        #expect(await b.run(.init(id: "", name: "forget", input: #"{"id":"(\#(b.settings.memory[0].id))"}"#)).failed == false && b.settings.memory.isEmpty)
+        #expect(try JSONDecoder().decode(ToolSettings.self, from: JSONEncoder().encode(b.settings)) == b.settings)
+        // Written by another version.
+        let other = try JSONDecoder().decode(ToolSettings.self, from: Data(#"{"on":false,"off":["web","newer"],"search":"newer","servers":[{"id":1}],"more":1}"#.utf8))
+        #expect(!other.on && other.off == [.web] && other.search == .duckduckgo && other.asks && other.servers.isEmpty)
+    }
+
+    @MainActor @Test func countsInAPageOfItsOwn() async throws {
+        #expect(try await Browser.calculate("const a = [1, 2, 3]; console.log('n', a.length); a.map((x) => x * 2)") == "n 3\n[\n 2,\n 4,\n 6\n]")
+        #expect(try await Browser.calculate("await Promise.resolve(5n ** 30n)").hasPrefix("931322574615478515625"))
+        await #expect(throws: Failure.self) { try await Browser.calculate("nothing.here") }
+        // It can reach nothing.
+        await #expect(throws: Failure.self) { try await Browser.calculate("(await fetch('https://example.com')).status") }
+    }
+}
+
+@MainActor @Suite struct KeepTests {
+    @Test func outlivesTheApp() async throws {
+        let f = URL.temporaryDirectory.appending(path: UUID().uuidString), outside = f.appending(path: "phone"), name = f.lastPathComponent
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        func app(_ n: String) -> (Keep, Chats) {
+            let s = f.appending(path: n), k = Keep(support: s, account: name)
+            return (k, Chats(documents: s, support: s, keep: k) { Issue.record("\($0)") })
+        }
+        let (k, c) = app("one")
+        await c.load()
+        #expect(k.root == nil && !k.remembered)
+        c.put(.init(id: "p", name: "P", address: "https://a.example", key: "secret-key"))
+        c.tools.settings.memory = [.init(id: "a1", text: "Likes tea", date: .now)]
+        try k.open(outside)
+        _ = await c.bringTogether()
+        await k.settle()
+        let sealed = try Data(contentsOf: outside.appending(path: "services.sealed"))
+        #expect(sealed.range(of: Data("secret-key".utf8)) == nil)
+        // Another app, that is: the same one after it was deleted.
+        let (k2, c2) = app("two")
+        await c2.load()
+        #expect(k2.remembered && c2.providers.isEmpty)
+        try k2.open(outside)
+        let came = await c2.bringTogether()
+        #expect(came.services == 1 && c2.providers == c.providers && c2.tools.settings.memory.map(\.text) == ["Likes tea"])
+        // Turned off, nothing is left of it, neither in the folder nor in the keychain.
+        await k2.stop()
+        #expect((try? FileManager.default.contentsOfDirectory(atPath: outside.path(percentEncoded: false))) ?? [] == [] && !k2.remembered)
+        #expect(!app("three").0.remembered)
     }
 }

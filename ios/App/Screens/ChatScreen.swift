@@ -32,11 +32,15 @@ struct ChatScreen: View {
                 Queued(messages: chat.queued.map { ($0.text, $0.images.compactMap { UIImage(data: $0.jpeg) }) }, note: "Queued: goes when the answer is done") { chats.sendNow(chat) } back: { back(chats.takeBack(chat)) }
             }
         } dock: {
-            Composer(draft: phone.draft(chat.id), placeholder: "Message", busy: chat.busy, disabled: chats.choice(chat) == nil, photos: !here,
-                     hosts: phone.hosts, tuning: tuning) { chats.send($0, to: chat) } stop: { back(chats.interrupt(chat)) }
+            VStack(spacing: 0) {
+                if let a = chat.asks { ToolAskCard(ask: a).id(a.id).transition(.move(edge: .bottom).combined(with: .opacity)) }
+                Composer(draft: phone.draft(chat.id), placeholder: "Message", busy: chat.busy, disabled: chats.choice(chat) == nil, photos: !here,
+                         hosts: phone.hosts, tuning: tuning, tools: Bindable(chats.tools).settings.on) { chats.send($0, to: chat) } stop: { back(chats.interrupt(chat)) }
+            }
         }
         .animation(.smooth(duration: 0.3), value: chat.messages.count)
         .animation(.smooth(duration: 0.3), value: chat.queued.count)
+        .animation(.smooth(duration: 0.3), value: chat.asks?.id)
         .background(Color.paper)
         .navigationBarTitleDisplayMode(.inline)
         .navigationTitle(chat.title)
@@ -96,15 +100,19 @@ private struct MessageView: View {
                 .sheet(isPresented: $selecting) { SelectText(text: message.text) }
         } else {
             VStack(alignment: .leading, spacing: 10) {
-                // From the first moment, whether the model shows its thoughts or not.
-                if !message.thinking.isEmpty || (message.live && message.text.isEmpty) {
-                    ThinkingView(text: message.thinking, since: message.live && message.text.isEmpty ? message.date : nil, seconds: message.seconds, doing: message.live && phone.chats.local.waking && phone.chats.choice(chat)?.provider.onPhone == true ? "Loading the model" : "Thinking").transition(.opacity)
+                ForEach(Deeds.all(message.steps)) { d in
+                    if let w = d.words { MarkdownView(text: w).equatable().copyable(w) } else { DeedsView(deeds: d) }
+                }
+                .transition(.opacity)
+                // From the first moment, whether the model shows its thoughts or not; but not while a tool is at work.
+                if !message.thinking.isEmpty || (message.live && message.text.isEmpty && !message.steps.contains(where: \.going)) {
+                    ThinkingView(text: message.thinking, since: message.live && message.text.isEmpty ? message.since : nil, seconds: message.seconds, doing: message.live && phone.chats.local.waking && phone.chats.choice(chat)?.provider.onPhone == true ? "Loading the model" : "Thinking").transition(.opacity)
                 }
                 if !message.text.isEmpty { Flow(message.text, live: message.live) { MarkdownView(text: $0).equatable() }.copyable(message.text).transition(.opacity.animation(.easeOut(duration: 0.25).delay(message.thinking.isEmpty ? 0 : 0.18))) }
                 if let e = message.error { Text(e).font(.subheadline).foregroundStyle(Color.bad) }
                 if !message.live {
                     HStack(spacing: 4) {
-                        if !message.text.isEmpty { button("Copy", "square.on.square") { copy(message.text) } }
+                        if !message.words.isEmpty { button("Copy", "square.on.square") { copy(message.words) } }
                         if message.id == chat.messages.last?.id { button("Answer again", "arrow.clockwise") { phone.chats.reply(in: chat) } }
                     }
                     .padding(.leading, -10).transition(.opacity)
@@ -112,6 +120,7 @@ private struct MessageView: View {
             }
             .animation(.smooth(duration: 0.35), value: message.live)
             .animation(.smooth(duration: 0.35), value: message.text.isEmpty)
+            .animation(.smooth(duration: 0.35), value: message.steps.count)
         }
     }
 

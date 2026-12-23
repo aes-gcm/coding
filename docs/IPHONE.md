@@ -20,7 +20,18 @@ A message written while the model is at work waits: an agent reads it at its nex
 done. "Interrupt and send now" above it does not wait. The model and how much it thinks are in the message field, in both
 halves; what it thinks shows while it does. Talking works in both halves too: Settings, Voice says who writes it down
 (this iPhone, ElevenLabs, OpenAI and services like it, or a computer with `/voice`).
+In a chat a model can use tools, each of which can be turned off in Settings, Tools: search the web (DuckDuckGo, or Serper,
+Tavily, Brave or Exa with a key), read pages and PDFs, send requests as `curl` does, look into the calendar and reminders and
+change them, read and write Health, find places and the weather, set notifications, remember things for later chats, run
+JavaScript to count, and show small widgets made of HTML. More comes from MCP servers that are reached by an address. The app
+asks before something is deleted or sent. Health needs a certificate that includes HealthKit.
+
 Siri and the Action button can start a chat or a session, and other apps can hand over a picture or a text ("Share").
+
+When the app is deleted, iOS deletes everything in it. Who signs it anew from time to time can turn on Settings, Keep my data:
+chats, services, computers and models are then also in a folder of the user's own ("coding data", in On My iPhone), which stays.
+After the next installation that folder is opened once, and everything is back. It is off unless the user turns it on;
+turned off again, the folder is deleted.
 
 It is not in the App Store. It does not get notifications: those can be sent only by the owner of the certificate it is
 signed with. The web app has them.
@@ -35,8 +46,8 @@ signed with. The web app has them.
   account it works for 7 days.
 
 A new version is installed over the old one if the bundle identifier and the team stay the same; computers, services and
-chats stay. With a certificate of another team the old app has to be removed first: copy the folder `Chats` in the Files
-app (On My iPhone, coding) before, and back after.
+chats stay. With a certificate of another team the old app has to be removed first: turn on Keep my data before. Chats and
+models come back then; services and computers have to be added again, as the key that opens them belongs to the team.
 
 Linking a computer: `coding remote link` there, then scan the code. Or, on a device that is linked already: Settings, the
 computer, Link another device, copy the address, and paste it in the app.
@@ -59,6 +70,15 @@ What `docs/REMOTE.md` says about the way in holds here as well. What is differen
 6. The key of a service, also of one for speech, goes only to the address it was given for; a redirect elsewhere is not followed. Plain http works
    only within the own network.
 
+7. "Keep my data" (`Keep.swift`) puts a copy outside of the app only when the user turns it on. Keys of services, memory and
+   linked computers are in it sealed (AES-GCM) with a key in the keychain of this phone, which iOS keeps when an app is deleted.
+   Whoever has only the folder, or only the keychain, has nothing; to open computers the key in the Secure Enclave and Face ID
+   are needed as before. Chats and models are readable there, as in the app's own folder. Turned off, folder and key are deleted.
+8. What a tool brings back (pages, answers of servers) goes to the model as information, but a model can be talked into things
+   by it. So deleting, and requests that send something, ask the user first unless they turned that off. Pages are read in a
+   browser without cookies that is new every time. Widgets and calculations run in pages of their own, know nothing of the
+   app, and load nothing but libraries from two well-known places.
+
 Chats of the Chat half are saved on the phone only, as files that can be read (`Documents/Chats`). They do not ask for
 Face ID, as the app stands behind the lock of the phone.
 
@@ -78,9 +98,12 @@ library: llama.cpp, for models on the phone. `ios/engine.sh` fetches one certain
   `Engine.swift` runs it on a thread of its own. It is loaded with the first question, and the memory is given back two
   minutes after the last answer, or at once when the app is left. iOS allows no work on the GPU in the background: an
   answer waits then, and goes on when the app is back.
+- A tool is a `Tool` in `Tools.swift` with its words and a function; `Web.swift`, `Apple.swift` and `Servers.swift` (MCP) hold
+  them. `Chats.reply` asks, runs what the model wants, all of one go at the same time, and asks again until it only talks. A
+  service that refuses tools is asked without them. What was done is kept in the message as `Step`s.
 - After the last message of the user the engine keeps a copy of the changing part of the model's memory. The next question
   starts from there, so only what is new has to be read, however long the conversation is.
-- Other models: put a list like `LocalModel.known`, as JSON, into `ios/App/Own/own-models.json` (not in the repository)
+- More models: put a list like `LocalModel.known`, as JSON, into `ios/App/Own/own-models.json` (not in the repository)
   before building. The families Gemma 4 and Qwen 3 are known (`Script` in `Engine.swift`), as `.gguf` files.
 - What an agent does between two things it says is one quiet line (`Steps.swift`); a tap opens a panel with every step, and
   there each one with its command, output or changes. Tables have a layout of their own (`Table.swift`): SwiftUI's `Grid`

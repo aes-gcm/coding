@@ -88,18 +88,53 @@ nonisolated struct Provider: Codable, Identifiable, Equatable, Sendable {
         let user: Bool
         let text: String
         var photos: [Data] = []
+        /// What an answer did before its last words.
+        var rounds: [Round] = []
     }
 
-    func body(model: String, instructions: String, turns: [Turn], thinking: Thinking = .off, way: Way = .plain) -> JSON {
+    /// Something the model wants done, and what came of it.
+    struct Call: Codable, Equatable, Sendable {
+        var id: String
+        var name: String
+        /// JSON, as the model wrote it.
+        var input: String
+        var output = ""
+        var failed = false
+        var json: JSON { (try? JSON.parse(Data(input.utf8))) ?? .object([:]) }
+    }
+
+    /// One go of an answer that ended with calls instead of an end.
+    struct Round: Equatable, Sendable {
+        var text = ""
+        var calls: [Call]
+        /// What it thought, and the signature of it. Some services want both back as long as the answer goes on.
+        var thinking = ""
+        var signature: String?
+    }
+
+    /// A tool as a service wants to hear of it.
+    struct Offer: Equatable, Sendable {
+        let name: String
+        let about: String
+        let input: JSON
+    }
+
+    func body(model: String, instructions: String, turns: [Turn], thinking: Thinking = .off, way: Way = .plain, tools: [Offer] = []) -> JSON {
         let pictures = { (t: Turn) in
             t.photos.map { p -> JSON in
                 format == .anthropic ? ["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": .string(p.base64EncodedString())]]
                     : ["type": "image_url", "image_url": ["url": .string("data:image/jpeg;base64,\(p.base64EncodedString())")]]
             }
         }
-        var messages = turns.map { t -> JSON in
+        var messages = turns.flatMap { t -> [JSON] in
+            // Without tools in this request, services refuse to hear of earlier calls: only the words are left then.
+            let rounds = tools.isEmpty ? [] : t.rounds
+            let said = (tools.isEmpty ? t.rounds.map(\.text) + [t.text] : [t.text]).filter { !$0.isEmpty }.joined(separator: "\n\n")
+            let t = Turn(user: t.user, text: said, photos: t.photos)
+            let before = rounds.flatMap(round)
+            if !t.user, t.text.isEmpty { return before }
             let content: JSON = t.photos.isEmpty ? .string(t.text) : .array(pictures(t) + (t.text.isEmpty ? [] : [["type": "text", "text": .string(t.text)]]))
-            return ["role": t.user ? "user" : "assistant", "content": content]
+            return before + [["role": t.user ? "user" : "assistant", "content": content]]
         }
         var b: [String: JSON] = ["model": .string(model), "stream": true]
         if format == .anthropic {
@@ -107,6 +142,12 @@ nonisolated struct Provider: Codable, Identifiable, Equatable, Sendable {
             if !instructions.isEmpty { b["system"] = .string(instructions) }
         } else if !instructions.isEmpty { messages.insert(["role": "system", "content": .string(instructions)], at: 0) }
         b["messages"] = .array(messages)
+        if !tools.isEmpty {
+            b["tools"] = .array(tools.map { t in
+                format == .anthropic ? ["name": .string(t.name), "description": .string(t.about), "input_schema": t.input]
+                    : ["type": "function", "function": ["name": .string(t.name), "description": .string(t.about), "parameters": t.input]]
+            })
+        }
         switch way {
         case .budget: b["thinking"] = ["type": "enabled", "budget_tokens": .number(Double(thinking.tokens))]
         case .adaptive:
@@ -121,7 +162,22 @@ nonisolated struct Provider: Codable, Identifiable, Equatable, Sendable {
         return .object(b)
     }
 
-    enum Piece: Equatable, Sendable { case text(String), thinking(String), cut }
+    private func round(_ r: Round) -> [JSON] {
+        if format == .anthropic {
+            var said: [JSON] = r.signature.map { [["type": "thinking", "thinking": .string(r.thinking), "signature": .string($0)]] } ?? []
+            if !r.text.isEmpty { said.append(["type": "text", "text": .string(r.text)]) }
+            said += r.calls.map { ["type": "tool_use", "id": .string($0.id), "name": .string($0.name), "input": $0.json] }
+            return [["role": "assistant", "content": .array(said)],
+                    ["role": "user", "content": .array(r.calls.map { ["type": "tool_result", "tool_use_id": .string($0.id), "content": .string($0.output), "is_error": .bool($0.failed)] })]]
+        }
+        var said: [String: JSON] = ["role": "assistant", "content": r.text.isEmpty ? .null : .string(r.text),
+                                    "tool_calls": .array(r.calls.map { ["id": .string($0.id), "type": "function", "function": ["name": .string($0.name), "arguments": .string($0.input)]] })]
+        if !r.thinking.isEmpty { said["reasoning_content"] = .string(r.thinking) }
+        return [.object(said)] + r.calls.map { ["role": "tool", "tool_call_id": .string($0.id), "content": .string($0.output)] }
+    }
+
+    /// `call`: a part of a call, at its place among the calls of this go.
+    enum Piece: Equatable, Sendable { case text(String), thinking(String), signature(String), call(Int, id: String?, name: String?, input: String), cut }
 
     /// Programs on one's own computer often write the thoughts into the answer, between <think> and </think>.
     struct Thoughts {
@@ -174,12 +230,21 @@ nonisolated struct Provider: Codable, Identifiable, Equatable, Sendable {
         let d = j["delta"]
         if let t = d["text"].string { out.append(.text(t)) }
         if let t = d["thinking"].string { out.append(.thinking(t)) }
+        if let s = d["signature"].string { out.append(.signature(s)) }
+        if let t = d["partial_json"].string { out.append(.call(j["index"].int ?? 0, id: nil, name: nil, input: t)) }
+        let c = j["content_block"]
+        if c["type"].string == "tool_use" { out.append(.call(j["index"].int ?? 0, id: c["id"].string, name: c["name"].string, input: c["input"].object.isEmpty ? "" : String(decoding: c["input"].data, as: UTF8.self))) }
         if d["stop_reason"].string == "max_tokens" { out.append(.cut) }
         // OpenAI
         if let c = j["choices"].array.first {
             let d = c["delta"]
             if let t = d["reasoning_content"].string ?? d["reasoning"].string, !t.isEmpty { out.append(.thinking(t)) }
             if let t = d["content"].string, !t.isEmpty { out.append(.text(t)) }
+            for (i, t) in d["tool_calls"].array.enumerated() {
+                // Most send it in parts with a number; some send all of it at once and without one.
+                let input = t["function"]["arguments"]
+                out.append(.call(t["index"].int ?? i, id: t["id"].string.flatMap { $0.isEmpty ? nil : $0 }, name: t["function"]["name"].string.flatMap { $0.isEmpty ? nil : $0 }, input: input.string ?? (input.isNull ? "" : String(decoding: input.data, as: UTF8.self))))
+            }
             if c["finish_reason"].string == "length" { out.append(.cut) }
         }
         return out

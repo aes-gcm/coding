@@ -126,6 +126,8 @@ struct Composer: View {
     /// Whether what is said must be forgotten when that one is locked.
     var guarded = false
     var tuning: Tuning?
+    /// Whether a model may use tools: turned on and off right here.
+    var tools: Binding<Bool>?
     var talkAtOnce = false
     /// Gets the message at once; when it answers false, the message comes back into the field.
     let send: (Outgoing) async -> Bool
@@ -232,6 +234,7 @@ struct Composer: View {
             Button("Photos", systemImage: "photo.on.rectangle") { picking = true }
             if UIImagePickerController.isSourceTypeAvailable(.camera) { Button("Camera", systemImage: "camera") { camera = true } }
             Button("Files", systemImage: "folder") { files = true }
+            if let tools { SwiftUI.Section { Toggle("Use tools", systemImage: "wrench.and.screwdriver", isOn: tools) } }
             if UIPasteboard.general.hasImages {
                 Button("Paste the picture", systemImage: "doc.on.clipboard") {
                     guard let d = UIPasteboard.general.image?.jpegData(compressionQuality: 0.95) else { return }

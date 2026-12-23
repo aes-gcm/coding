@@ -9,6 +9,7 @@ struct SettingsScreen: View {
         Form {
             SwiftUI.Section("Chat") {
                 NavigationLink(value: Route.providers) { row("Services", "key", chats.providers.isEmpty ? "None yet" : chats.providers.map(\.name).joined(separator: ", ")) }
+                NavigationLink(value: Route.tools) { row("Tools", "wrench.and.screwdriver", chats.tools.settings.on ? "On" : "Off") }
                 NavigationLink(value: Route.local) { row("Without internet", "iphone", chats.local.summary) }
                 NavigationLink {
                     Form { SwiftUI.Section { TextField("Nothing", text: $chats.instructions, axis: .vertical).lineLimit(6 ... 30) } footer: { Text("Sent along with every chat: what the model should know about you, and how it should answer.") } }
@@ -23,6 +24,7 @@ struct SettingsScreen: View {
                 ForEach(phone.hosts) { h in NavigationLink(value: Route.computer(h.id)) { row(h.name, "desktopcomputer", h.status.text) } }
                 NavigationLink(value: Route.link) { row("Add a computer", "plus", "") }
             }
+            SwiftUI.Section { NavigationLink(value: Route.keep) { row("Keep my data", "externaldrive", phone.keep.root != nil ? "On" : "Off") } } footer: { Text(phone.keep.root == nil ? "Off: when you delete the app, everything in it is deleted too." : "On: your data stays on this iPhone when you delete the app.") }
             if !phone.fresh {
                 SwiftUI.Section {
                     Button("Lock the computers now") {

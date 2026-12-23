@@ -38,6 +38,8 @@ final class Vault {
 
     private let file: URL
     private var c: Contents
+    /// Gets everything whenever it changes: a copy may be kept elsewhere, closed (Keep.swift).
+    var saved: (Data) -> Void = { _ in }
 
     /// Throws while the phone has not been unlocked: the file is there, but closed.
     init(folder: URL? = nil) throws {
@@ -53,11 +55,24 @@ final class Vault {
     }
 
     private func save() throws {
-        try JSONEncoder().encode(c).write(to: file, options: [.atomic, .completeFileProtection])
+        let d = try JSONEncoder().encode(c)
+        try d.write(to: file, options: [.atomic, .completeFileProtection])
         var f = file
         var v = URLResourceValues()
         v.isExcludedFromBackup = true
         try f.setResourceValues(v)
+        saved(d)
+    }
+
+    var all: Data { (try? JSONEncoder().encode(c)) ?? Data() }
+
+    /// Take over what was kept. Only for a phone that is linked to nothing.
+    func restore(_ d: Data) throws {
+        guard c.hosts.isEmpty else { return }
+        let old = try JSONDecoder().decode(Contents.self, from: d)
+        guard !old.hosts.isEmpty else { return }
+        c = old
+        try save()
     }
 
     var key: Handshake.Key { get throws { try Handshake.Key(rawRepresentation: c.device) } }

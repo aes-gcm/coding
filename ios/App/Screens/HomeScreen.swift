@@ -88,6 +88,8 @@ struct ChatList: View {
     @State var renaming: Chat?
     @State var deleting: Chat?
     @State var title = ""
+    @State var opening = false
+    @State var anew = false
 
     private struct Day: Identifiable { let id: String, chats: [Chat] }
     private var days: [Day] {
@@ -97,7 +99,17 @@ struct ChatList: View {
 
     var body: some View {
         Group {
-            if !phone.chats.loaded { Color.clear } else if phone.chats.sources.isEmpty, phone.chats.all.isEmpty {
+            if !phone.chats.loaded { Color.clear } else if phone.keep.remembered, phone.chats.sources.isEmpty, phone.chats.all.isEmpty {
+                // The app was here before, and what it knew is still on this phone.
+                Notice(icon: "externaldrive", title: "Bring everything back", text: "You had turned on Keep my data: your chats, services, computers and models are in the folder \"\(Keep.name)\" on this iPhone. Open it once, and they are here again.") {
+                    VStack(spacing: 10) {
+                        Button("Open the folder") { opening = true }.buttonStyle(MainButton())
+                        Button("Begin anew") { withAnimation { phone.keep.forget(); anew = true } }.buttonStyle(MainButton(quiet: true))
+                    }
+                    .frame(maxWidth: 260)
+                }
+                .id(anew)
+            } else if phone.chats.sources.isEmpty, phone.chats.all.isEmpty {
                 VStack(spacing: 0) {
                     Notice(icon: "bubble.left.and.bubble.right", title: "Chat with any model", text: "Add a service with its key: OpenAI, Anthropic, OpenRouter, or any other by its address.") {
                         VStack(spacing: 10) {
@@ -123,6 +135,7 @@ struct ChatList: View {
             }
         }
         .navigationTitle("Chats").navigationBarTitleDisplayMode(.inline)
+        .fileImporter(isPresented: $opening, allowedContentTypes: [.folder]) { r in if case .success(let u) = r { Task { await phone.keep(in: u) } } }
         .alert("Name of the chat", isPresented: Binding { renaming != nil } set: { if !$0 { renaming = nil } }) {
             TextField("Name", text: $title)
             Button("Save") { if let c = renaming { phone.chats.rename(c, title) } }

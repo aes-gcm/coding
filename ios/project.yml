@@ -33,6 +33,11 @@ targets:
         NSMicrophoneUsageDescription: To write down what you say.
         NSSpeechRecognitionUsageDescription: To write down what you say.
         NSFaceIDUsageDescription: To make sure that it is you before your computers are opened.
+        NSCalendarsFullAccessUsageDescription: So that a model you chat with can look into your calendar and change it, when you ask for it.
+        NSRemindersFullAccessUsageDescription: So that a model you chat with can look at your reminders and change them, when you ask for it.
+        NSHealthShareUsageDescription: So that a model you chat with can answer questions about your Health data.
+        NSHealthUpdateUsageDescription: So that a model you chat with can write a value into Health, when you ask for it.
+        NSLocationWhenInUseUsageDescription: So that a model you chat with knows where you are when you ask about places or the weather.
         NSLocalNetworkUsageDescription: To reach a service on your own network that you have added.
         # Plain http only within the own network, for a model that runs there.
         NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
