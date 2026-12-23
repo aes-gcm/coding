@@ -35,6 +35,14 @@ nonisolated struct LocalModel: Codable, Identifiable, Equatable, Sendable {
         .init(id: "flux2-klein-4b-paint", name: "", about: "", address: "https://huggingface.co/Comfy-Org/flux2-klein-4B/resolve/5b3abca5c0dc1ecd4eaf3340868d09063fc1c965/split_files/vae/flux2-vae.safetensors", bytes: 336_211_292, sha256: "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3"),
     ])
 
+    static func drawer() -> LocalPainter {
+        #if DEBUG
+        // Tests: three files of four letters, and a picture that Brush.swift makes up in the simulator.
+        if let a = ProcessInfo.processInfo.environment["CODING_PAINTER"] { return .init(name: painter.name, about: painter.about, parts: painter.parts.map { .init(id: $0.id, name: "", about: "", address: a, bytes: 4, sha256: "8950abfda7b727630760dd35bcf5c3daa7631aff223a90f7728c0d2521dde10c") }) }
+        #endif
+        return painter
+    }
+
     static func all() -> [LocalModel] {
         #if DEBUG
         if let f = ProcessInfo.processInfo.environment["CODING_MODELS"], let d = f.data(using: .utf8), let m = try? JSONDecoder().decode([LocalModel].self, from: d) { return m }
@@ -84,7 +92,7 @@ nonisolated struct LocalPainter: Equatable, Identifiable, Sendable {
     /// The pieces that are there, as last read from their list.
     @ObservationIgnored private var had: [String: Set<Int>] = [:]
 
-    init(support: URL, all: [LocalModel] = LocalModel.all(), piece: Int64 = 64 << 20, kept: URL? = nil, painter: LocalPainter = LocalModel.painter) {
+    init(support: URL, all: [LocalModel] = LocalModel.all(), piece: Int64 = 64 << 20, kept: URL? = nil, painter: LocalPainter = LocalModel.drawer()) {
         self.kept = kept
         self.painter = painter
         folder = support.appending(path: "Models", directoryHint: .isDirectory)
@@ -420,7 +428,7 @@ nonisolated struct LocalPainter: Equatable, Identifiable, Sendable {
     /// How long it may think, in tokens: a phone writes some thirty in a second.
     nonisolated static func thoughts(_ t: Provider.Thinking) -> Int? { [.off: nil, .low: 250, .medium: 750, .high: 2000][t]! }
 
-    func answer(_ name: String, _ turns: [Provider.Turn], instructions: String, _ thinking: Provider.Thinking) throws -> AsyncThrowingStream<Provider.Piece, any Error> {
+    func answer(_ name: String, _ turns: [Provider.Turn], instructions: String, _ thinking: Provider.Thinking, tools: [Provider.Offer] = []) throws -> AsyncThrowingStream<Provider.Piece, any Error> {
         guard let m = ready.first(where: { $0.name == name }) else { throw Failure("\(name) is not on this iPhone any more. Choose another model.") }
         let (out, to) = AsyncThrowingStream.makeStream(of: Provider.Piece.self)
         let (reins, file, engine) = (Reins(), whole(m), engine)
@@ -434,7 +442,7 @@ nonisolated struct LocalPainter: Equatable, Identifiable, Sendable {
             do {
                 try await engine.wake(file)
                 (awake, waking) = (m.id, false)
-                try await engine.answer(turns, instructions: instructions, thoughts: Self.thoughts(thinking), reins) { to.yield($0) }
+                try await engine.answer(turns, instructions: instructions, thoughts: Self.thoughts(thinking), tools: tools, reins) { to.yield($0) }
                 to.finish()
             } catch {
                 (awake, waking) = (nil, false)
@@ -460,7 +468,10 @@ nonisolated struct LocalPainter: Equatable, Identifiable, Sendable {
         guard painters.contains(where: { $0.name == name }) else { throw Failure("The model that draws is not on this iPhone any more. Tell the user to choose another one: Settings, Tools, Draw with.") }
         guard drawn == nil else { throw Failure("Another picture is being drawn right now. Draw them one after the other.") }
         guard ProcessInfo.processInfo.physicalMemory > 7_000_000_000 else { throw Failure("This iPhone does not have enough memory to draw.") }
-        sleepIfIdle()
+        if answers == 0, awake != nil {
+            awake = nil
+            await engine.sleep()
+        }
         let reins = Reins(), p = painter.parts.map(whole), (w, h) = [.square: (640, 640), .portrait: (512, 768), .landscape: (768, 512)][shape]!
         drawn = 0
         UIApplication.shared.isIdleTimerDisabled = true

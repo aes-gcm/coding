@@ -114,6 +114,9 @@ stable-diffusion.cpp, which `ios/brush.sh` builds from certain sources, as nobod
 - Both libraries have ggml inside, in different versions. So `brush.sh` hides everything but the functions of the library.
 - The queue ("Interrupt and send now") stands above the message field and not in the conversation: there it moved with the
   text that was being written, and a finger missed it.
+- The model on the phone uses tools as well (`Gemma` in `Engine.swift` writes and reads them as its family wants it), but only
+  a handful: it is small. Its instructions (`ToolBox.wordsHere`) say in which language to answer and which days come next,
+  since it gets both wrong by itself.
 - More models: put a list like `LocalModel.known`, as JSON, into `ios/App/Own/own-models.json` (not in the repository)
   before building. The families Gemma 4 and Qwen 3 are known (`Script` in `Engine.swift`), as `.gguf` files.
 - What an agent does between two things it says is one quiet line (`Steps.swift`); a tap opens a panel with every step, and

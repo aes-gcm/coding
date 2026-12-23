@@ -34,7 +34,7 @@ import UIKit
 @Observable final class Message: Identifiable {
     nonisolated struct Kept: Codable, Sendable {
         var user: Bool, text: String, date: Date
-        var thinking: String?, photos: [String]?, model: String?, error: String?, seconds: Double?, steps: [Step.Kept]?
+        var thinking: String?, photos: [String]?, model: String?, error: String?, seconds: Double?, steps: [Step.Kept]?, drawn: Bool?
     }
 
     let id = UUID()
@@ -43,6 +43,8 @@ import UIKit
     fileprivate(set) var text: String
     fileprivate(set) var thinking = ""
     fileprivate(set) var steps: [Step] = []
+    /// Only a picture that was asked for without a model that talks.
+    fileprivate(set) var drawn = false
     /// Since when it thinks what it thinks now.
     fileprivate(set) var since: Date
     fileprivate(set) var photos: [String] = []
@@ -58,21 +60,24 @@ import UIKit
     fileprivate init(_ k: Kept) {
         (user, text, date, since, thinking, photos, model, error, seconds) = (k.user, k.text, k.date, k.date, k.thinking ?? "", k.photos ?? [], k.model, k.error, k.seconds)
         steps = (k.steps ?? []).map(Step.init)
+        drawn = k.drawn ?? false
     }
-    fileprivate var kept: Kept { .init(user: user, text: text, date: date, thinking: thinking.isEmpty ? nil : thinking, photos: photos.isEmpty ? nil : photos, model: model, error: error, seconds: seconds, steps: steps.isEmpty ? nil : steps.map(\.kept)) }
+    fileprivate var kept: Kept { .init(user: user, text: text, date: date, thinking: thinking.isEmpty ? nil : thinking, photos: photos.isEmpty ? nil : photos, model: model, error: error, seconds: seconds, steps: steps.isEmpty ? nil : steps.map(\.kept), drawn: drawn ? true : nil) }
 
     /// All of its words, for copying.
     var words: String { (steps.map(\.text) + [text]).filter { !$0.isEmpty }.joined(separator: "\n\n") }
 
+    fileprivate static func short(_ c: Provider.Call) -> Provider.Call {
+        var c = c
+        if c.output.count > 3000 { c.output = c.output.prefix(3000) + "\n[the rest was left out]" }
+        if c.output.isEmpty { (c.output, c.failed) = ("Stopped by the user.", true) }
+        return c
+    }
+
     /// What it did, for the next question. Long results are of little use by then.
     fileprivate var rounds: [Provider.Round] {
         Dictionary(grouping: steps, by: \.round).sorted { $0.key < $1.key }.compactMap { _, s in
-            let calls = s.compactMap(\.call).map { c in
-                var c = c
-                if c.output.count > 3000 { c.output = c.output.prefix(3000) + "\n[the rest was left out]" }
-                if c.output.isEmpty { (c.output, c.failed) = ("Stopped by the user.", true) }
-                return c
-            }
+            let calls = s.compactMap(\.call).map(Self.short)
             return calls.isEmpty ? nil : .init(text: s.map(\.text).joined(), calls: calls)
         }
     }
@@ -331,7 +336,13 @@ import UIKit
             return false
         }
         guard add(m, to: c, any: true) else { return false }
-        let answer = Message(user: false), input = JSON.object(["prompt": .string(m.text)])
+        drawPicture(of: m.text, in: c)
+        return true
+    }
+
+    private func drawPicture(of words: String, in c: Chat) {
+        let answer = Message(user: false), input = JSON.object(["prompt": .string(words)])
+        answer.drawn = true
         let step = Step(0, call: .init(id: "call_\(UUID().uuidString.prefix(12))", name: "make_picture", input: String(decoding: input.data, as: UTF8.self)))
         (answer.live, step.going, answer.steps) = (true, true, [step])
         c.messages.append(answer)
@@ -348,7 +359,6 @@ import UIKit
             if all.contains(c) { save(c) }
             next(c)
         }
-        return true
     }
 
     /// Do not wait for the end of the answer: it ends here, and what was waiting is sent.
@@ -405,6 +415,12 @@ import UIKit
 
     /// Answer the last message of the user, in place of whatever came after it.
     func reply(in c: Chat) {
+        if c.messages.last?.drawn == true, let last = c.messages.lastIndex(where: \.user) {
+            // The same picture once more, and not a talk about it.
+            stop(c)
+            c.messages.removeSubrange((last + 1)...)
+            return drawPicture(of: c.messages[last].text, in: c)
+        }
         guard let last = c.messages.lastIndex(where: \.user), let (p, model) = choice(c) else { return say("Choose a model first.") }
         stop(c)
         c.messages.removeSubrange((last + 1)...)
@@ -413,12 +429,19 @@ import UIKit
         all.removeAll { $0 === c }
         all.insert(c, at: 0)
         save(c)
-        let turns = Self.turns(c.messages, times: !p.onPhone && !tools.offers.isEmpty) { photo($0, in: c) }
+        let turns = Self.turns(c.messages, times: !p.onPhone && !tools.offers.isEmpty, hints: p.onPhone && tools.settings.on && tools.has(.memory)) { photo($0, in: c) }
         let answer = Message(user: false)
         answer.model = model
         answer.live = true
         c.messages.append(answer)
         let level = p.onPhone ? thinkingHere : thinking
+        // The time as it was after the last pause, and not as it is now: what the model has read stays the same then.
+        var since = Date.distantPast, before = Date.distantPast
+        for m in c.messages where m.user {
+            if m.date.timeIntervalSince(before) > 1800 { since = m.date }
+            before = m.date
+        }
+        let hereWords = ToolBox.wordsHere(now: since, text: c.messages.filter(\.user).suffix(3).map(\.text).joined(separator: "\n"), memory: tools.has(.memory) ? tools.settings.memory.map(\.text) : [])
         let key = "\(p.id) \(model) \(level == .off)"
         var order = p.onPhone ? [.plain] : p.ways(level)
         if let w = ways[key], order.contains(w) { order = [w] + order.filter { $0 != w } }
@@ -433,18 +456,18 @@ import UIKit
                 (text, thinking, shown) = ("", "", .now)
             }
             do {
-                var done: [Provider.Round] = [], offers = p.onPhone ? [] : tools.offers
-                let system = [instructions, offers.isEmpty ? "" : tools.words].filter { !$0.isEmpty }.joined(separator: "\n\n")
+                var done: [Provider.Round] = [], offers = p.onPhone ? tools.offersHere : tools.offers
+                let system = [instructions, offers.isEmpty ? "" : p.onPhone ? hereWords : tools.words].filter { !$0.isEmpty }.joined(separator: "\n\n")
                 go: for round in 0 ..< Self.mostRounds {
                     var calls: [Int: Provider.Call] = [:], signature: String?
                     // Asked in every way that is known, first with the tools and then without.
                     var tries = order.map { ($0, true) }
-                    if !offers.isEmpty, done.isEmpty { tries += order.map { ($0, false) } }
+                    if !offers.isEmpty, done.isEmpty, !p.onPhone { tries += order.map { ($0, false) } }
                     for (i, (way, armed)) in tries.enumerated() {
                         do {
                             let now = turns + (done.isEmpty ? [] : [(false, "", [], done)]), given = armed ? offers : []
                             let pieces = if p.onPhone {
-                                try local.answer(model, now.filter { !$0.text.isEmpty || !$0.photos.isEmpty }.map { .init(user: $0.user, text: $0.text, photos: $0.photos.map { _ in Data() }) }, instructions: instructions, level)
+                                try local.answer(model, now.filter { !$0.text.isEmpty || !$0.photos.isEmpty || !$0.rounds.isEmpty }.map { .init(user: $0.user, text: $0.text, photos: $0.photos.map { _ in Data() }, rounds: $0.rounds) }, instructions: system, level, tools: given)
                             } else { p.answer(try await Self.body(p, model: model, instructions: armed ? system : instructions, now, level, way, given)) }
                             for try await piece in pieces {
                                 switch piece {
@@ -492,7 +515,8 @@ import UIKit
                     await run(steps, in: c)
                     try Task.checkCancellation()
                     answer.since = .now
-                    done.append(.init(text: said, calls: steps.compactMap(\.call), thinking: thought, signature: signature))
+                    // The one on this phone gets what it will see of it later too: then it need not read it again.
+                    done.append(.init(text: said, calls: steps.compactMap(\.call).map { p.onPhone ? Message.short($0) : $0 }, thinking: thought, signature: signature))
                     if all.contains(c) { save(c) }
                     if round == Self.mostRounds - 1 {
                         answer.error = "It has used tools \(Self.mostRounds) times without coming to an end. Write to it to go on."
@@ -560,13 +584,17 @@ import UIKit
 
     /// With tools a model has to know what time it is. Every message says when it was sent, if some time has passed since the
     /// one before: that never changes afterwards, and services can go on from what they have read already.
-    private static func turns(_ m: [Message], times: Bool, _ photo: (String) -> URL) -> [Said] {
+    private static func turns(_ m: [Message], times: Bool, hints: Bool = false, _ photo: (String) -> URL) -> [Said] {
         var last = Date.distantPast
         return m.map { m in
             var text = m.text
             if times, m.user, m.date.timeIntervalSince(last) > 600 {
                 text = "[\(ToolBox.moment(m.date))]\n\(text)"
                 last = m.date
+            }
+            // The small one on this phone takes "remember this" for this conversation only, and says that it is done.
+            if hints, m.user {
+                if m.text.firstMatch(of: /(?i)\bзапомни/) != nil { text += "\n[Это нужно сохранить для следующих чатов: вызови remember.]" } else if m.text.firstMatch(of: /(?i)\bremember( that| this|:)/) != nil { text += "\n[The user wants this kept for later chats: call remember.]" }
             }
             return (m.user, text, m.photos.map(photo), m.rounds)
         }

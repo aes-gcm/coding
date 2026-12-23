@@ -386,6 +386,28 @@ private func change(_ j: JSON) throws -> SessionChange { try #require(SessionCha
         #expect(Script.qwen.said(.init(user: true, text: "What is it?", photos: [Data()]))[1] == .plain("[A photo that you cannot see]\nWhat is it?"))
     }
 
+    @Test func gemmaAsksForTools() {
+        func whole(_ p: [Script.Part]) -> String { p.map { switch $0 { case .marks(let s), .plain(let s): s } }.joined() }
+        let offer = Provider.Offer(name: "draw", about: "Draws", input: schema(["shape": choice("Which", ["a", "b"]), "n": number("How many")], ["n"]))
+        // As the template of the family writes it.
+        #expect(whole(Script.gemma.head("Be brief", thinks: false, tools: [offer])) == #"<bos><|turn>system\#nBe brief<|tool>declaration:draw{description:<|"|>Draws<|"|>,parameters:{properties:{n:{description:<|"|>How many<|"|>,type:<|"|>NUMBER<|"|>},shape:{description:<|"|>Which<|"|>,enum:[<|"|>a<|"|>,<|"|>b<|"|>],type:<|"|>STRING<|"|>}},required:[<|"|>n<|"|>],type:<|"|>OBJECT<|"|>}}<tool|><turn|>\#n"#)
+        let call = Provider.Call(id: "1", name: "draw", input: #"{"shape":"a","n":2}"#, output: "Done")
+        let open = Script.gemma.said(.init(user: false, text: "", rounds: [.init(text: "I draw.", calls: [call])]))
+        #expect(whole(open) == #"<|turn>model\#nI draw.<|tool_call>call:draw{n:2,shape:<|"|>a<|"|>}<tool_call|><|tool_response>response:draw{value:<|"|>Done<|"|>}<tool_response|>"#)
+        #expect(whole(Script.gemma.said(.init(user: false, text: "There.", rounds: [.init(calls: [call])]))).hasSuffix("<tool_response|>There.<turn|>\n"))
+    }
+
+    @Test func gemmasCallsAreUnderstood() {
+        func read(_ s: String) -> JSON? { Gemma.read(s)?.input }
+        #expect(Gemma.read(#"call:make_picture{prompt:<|"|>A cat, "Tom", in {space}<|"|>,shape:<|"|>square<|"|>}"#)?.name == "make_picture")
+        #expect(read(#"call:x{prompt:<|"|>A cat, "Tom", in {space}<|"|>,n:3,on:true,list:[<|"|>a<|"|>,2],o:{k:null}}"#) == ["prompt": "A cat, \"Tom\", in {space}", "n": 3, "on": true, "list": ["a", 2], "o": ["k": nil]])
+        // What small models get wrong.
+        #expect(read("call:x{prompt:a cat, shape:square}") == ["prompt": "a cat", "shape": "square"])
+        #expect(read(#"call:x{"prompt":"a cat"}"#) == ["prompt": "a cat"] && read("call:x{}") == [:])
+        #expect(read(#"call:x{prompt:<|"|>never closed}"#) == ["prompt": "never closed"])
+        #expect(Gemma.read("nothing") == nil)
+    }
+
     @Test func instructionsAndThoughts() {
         #expect(Script.qwen.head("", thinks: true) == [.marks("")] && Script.gemma.head("", thinks: false) == [.marks("<bos>")])
         #expect(Script.gemma.head("Be brief", thinks: true) == [.marks("<bos>"), .marks("<|turn>system\n<|think|>\n"), .plain("Be brief"), .marks("<turn|>\n")])

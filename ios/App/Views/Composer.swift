@@ -156,7 +156,17 @@ struct Composer: View {
                         field.padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 4)
                         HStack(spacing: 2) {
                             left
-                            TuningChip(tuning: tuning).disabled(talk != nil).opacity(talk == nil ? 1 : 0.4)
+                            if let draws, draws.wrappedValue {
+                                Button { draws.wrappedValue = false } label: {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "paintbrush.fill").font(.footnote)
+                                        Text("Picture").fontWeight(.semibold)
+                                        Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).opacity(0.7)
+                                    }
+                                    .font(.footnote).foregroundStyle(Color.paper).padding(.horizontal, 13).frame(height: 34).background(Color.ink, in: .capsule).contentShape(.capsule)
+                                }
+                                .accessibilityLabel("Stop making a picture").transition(.scale(scale: 0.8).combined(with: .opacity))
+                            } else { TuningChip(tuning: tuning).disabled(talk != nil).opacity(talk == nil ? 1 : 0.4).transition(.opacity) }
                             Spacer(minLength: 0)
                             microphone
                             action
@@ -238,7 +248,11 @@ struct Composer: View {
                 if UIImagePickerController.isSourceTypeAvailable(.camera) { Button("Camera", systemImage: "camera") { camera = true } }
                 Button("Files", systemImage: "folder") { files = true }
             }
-            if let draws { SwiftUI.Section { Toggle("Make a picture", systemImage: "paintbrush", isOn: draws) } }
+            if let draws { SwiftUI.Section { Button("Make a picture", systemImage: "paintbrush") {
+                draws.wrappedValue = true
+                // Straight to writing: what it shall show.
+                Task { try? await Task.sleep(for: .milliseconds(350)); focused = true }
+            } } }
             if let tools { SwiftUI.Section { Toggle("Use tools", systemImage: "wrench.and.screwdriver", isOn: tools) } }
             if photos, UIPasteboard.general.hasImages {
                 Button("Paste the picture", systemImage: "doc.on.clipboard") {
@@ -246,7 +260,7 @@ struct Composer: View {
                     Task { await phone.attempt { try await draft.add(picture: d) } }
                 }
             }
-        } label: { icon(draws?.wrappedValue == true ? "paintbrush.fill" : "plus") }
+        } label: { icon("plus") }
             .accessibilityLabel("Add photos").disabled(disabled)
     }
 

@@ -78,6 +78,26 @@ actor Brush {
 #else
 /// The simulator, and an app that was built without it.
 actor Brush {
-    func draw(_: String, width _: Int, height _: Int, with _: BrushFiles, _: Reins, _: @escaping @Sendable (Double) -> Void) throws -> Data { throw Failure("Drawing on the phone needs a real iPhone, not the simulator.") }
+    func draw(_ prompt: String, width: Int, height: Int, with _: BrushFiles, _ reins: Reins, _ tell: @escaping @Sendable (Double) -> Void) async throws -> Data {
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.environment["CODING_PAINTER"] != nil {
+            for i in 1 ... 4 {
+                try await Task.sleep(for: .milliseconds(700))
+                tell(Double(i) / 4)
+            }
+            guard reins.go(), let c = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { throw CancellationError() }
+            for y in 0 ..< height {
+                c.setFillColor(red: 0.2 + 0.7 * Double(y) / Double(height), green: 0.3, blue: 0.9 - 0.5 * Double(y) / Double(height), alpha: 1)
+                c.fill(CGRect(x: 0, y: y, width: width, height: 1))
+            }
+            let out = NSMutableData()
+            guard let image = c.makeImage(), let to = CGImageDestinationCreateWithData(out, UTType.png.identifier as CFString, 1, nil) else { throw CancellationError() }
+            CGImageDestinationAddImage(to, image, nil)
+            CGImageDestinationFinalize(to)
+            return out as Data
+        }
+        #endif
+        throw Failure("Drawing on the phone needs a real iPhone, not the simulator.")
+    }
 }
 #endif

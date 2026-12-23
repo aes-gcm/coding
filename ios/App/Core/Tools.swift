@@ -1,6 +1,7 @@
 // What a model may use in a chat: the web, the calendar, and so on. Every tool belongs to a kit, and kits are turned on and
 // off in the settings. iOS asks for itself before the calendar, Health or the place can be read.
 import Foundation
+import NaturalLanguage
 import Observation
 
 nonisolated enum Kit: String, CaseIterable, Codable, Identifiable, Sendable {
@@ -135,6 +136,25 @@ struct Tool {
         guard settings.on else { return [] }
         return own.filter { has($0.kit) }.map { .init(name: $0.name, about: $0.about, input: $0.input) }
             + settings.servers.filter(\.on).flatMap { s in s.tools.map { .init(name: s.offered($0.name), about: String("\(s.name): \($0.about)".prefix(1000)), input: $0.input) } }
+    }
+
+    /// For the model on this phone: it is small, and confused by too much. It reads all of this before its first answer.
+    private static let handy: Set = ["make_picture", "web_search", "open_page", "weather", "calendar_events", "calendar_add", "reminders_list", "reminder_add", "notify", "remember", "run_javascript"]
+    var offersHere: [Provider.Offer] { offers.filter { Self.handy.contains($0.name) } }
+    /// `now`: when the conversation went on after a pause; `text`: what the user wrote, for the language of it.
+    nonisolated static func wordsHere(now: Date, text: String, memory: [String]) -> String {
+        let r = NLLanguageRecognizer()
+        r.processString(text)
+        let language = r.dominantLanguage.flatMap { Locale(identifier: "en_US").localizedString(forLanguageCode: $0.rawValue) } ?? "the language of the user"
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "EEEE yyyy-MM-dd"
+        // It cannot count days by itself.
+        let days = (1 ... 7).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: now) }.map(f.string).joined(separator: ", ")
+        return "You are a helpful assistant in a chat app on an iPhone. You have tools that really work. When the user asks you to do something that a tool does, call the tool at once, and never say that something is done without having called it. To remember something, call remember. For news, results and anything recent, call web_search. For every calculation, call run_javascript. When they only ask whether you can do something, say so in one sentence without calling anything: you can draw pictures (make_picture), search the web, look up the weather, add reminders and events, and remember things. For everything else simply answer.\n"
+            + "Today is \(f.string(from: now)), \(now.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute().locale(.init(identifier: "en_GB")))). The next days: \(days).\n"
+            + (memory.isEmpty ? "" : "The user asked you to remember:" + memory.map { "\n- \($0)" }.joined() + "\n")
+            + "The user writes in \(language). Always answer in \(language)."
     }
 
     /// Before the conversation, together with the instructions of the user.

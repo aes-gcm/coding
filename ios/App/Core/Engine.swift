@@ -47,23 +47,122 @@ nonisolated struct Script: Sendable {
     /// Before an answer, with and without thoughts; what ends the thoughts; and what we write when it thinks too long.
     let thoughts: String, noThoughts: String, thoughtsEnd: String, enough: String
     let heat: Float, best: Int32, share: Float, again: Float
+    /// Whether we know how it asks for tools.
+    var calls = false
 
     static let qwen = Script(begin: "<|im_start|>", end: "<|im_end|>\n", model: "assistant", thoughts: "<think>\n", noThoughts: "<think>\n\n</think>\n\n", thoughtsEnd: "</think>",
                              enough: "\n\nThat is enough thinking; now the answer.\n</think>\n\n", heat: 0.7, best: 20, share: 0.8, again: 1.05)
     static let gemma = Script(first: "<bos>", begin: "<|turn>", end: "<turn|>\n", model: "model", think: "<|think|>\n", thoughts: "<|channel>thought\n", noThoughts: "", thoughtsEnd: "<channel|>",
-                              enough: "\nThat is enough thinking; now the answer.<channel|>", heat: 1, best: 64, share: 0.95, again: 1)
+                              enough: "\nThat is enough thinking; now the answer.<channel|>", heat: 1, best: 64, share: 0.95, again: 1, calls: true)
     static func of(_ architecture: String) -> Script? { architecture.hasPrefix("gemma4") ? .gemma : architecture.hasPrefix("qwen") ? .qwen : nil }
 
     private func turn(_ who: String, _ text: String, marks: String = "") -> [Part] { [.marks("\(begin)\(who)\n\(marks)"), .plain(text.trimmingCharacters(in: .whitespacesAndNewlines)), .marks(end)] }
-    func head(_ instructions: String, thinks: Bool) -> [Part] {
+    func head(_ instructions: String, thinks: Bool, tools: [Provider.Offer] = []) -> [Part] {
         let marks = thinks ? think : ""
-        return [.marks(first)] + (instructions.isEmpty && marks.isEmpty ? [] : turn("system", instructions, marks: marks))
+        guard !tools.isEmpty else { return [.marks(first)] + (instructions.isEmpty && marks.isEmpty ? [] : turn("system", instructions, marks: marks)) }
+        return [.marks(first), .marks("\(begin)system\n\(marks)"), .plain(instructions)] + tools.flatMap(Gemma.offer) + [.marks(end)]
     }
     func said(_ t: Provider.Turn) -> [Part] {
+        if !t.user, !t.rounds.isEmpty { return [.marks("\(begin)\(model)\n")] + done(t.rounds) + (t.text.isEmpty ? [] : [.plain(t.text), .marks(end)]) }
         // It gets words only.
-        turn(t.user ? "user" : model, (t.photos.isEmpty ? "" : "[\(t.photos.count == 1 ? "A photo" : "\(t.photos.count) photos") that you cannot see]\n") + t.text)
+        return turn(t.user ? "user" : model, (t.photos.isEmpty ? "" : "[\(t.photos.count == 1 ? "A photo" : "\(t.photos.count) photos") that you cannot see]\n") + t.text)
+    }
+    /// What it did and what came of it, in one go with what it says next.
+    private func done(_ r: [Provider.Round]) -> [Part] {
+        r.flatMap { r in (r.text.isEmpty ? [] : [.plain(r.text)]) + (calls ? r.calls.flatMap(Gemma.call) + r.calls.flatMap(Gemma.result) : []) }
     }
     func answer(thinks: Bool) -> [Part] { [.marks("\(begin)\(model)\n" + (thinks ? thoughts : noThoughts))] }
+}
+
+/// How the Gemma family writes tools down. Texts stand between signs of their own, so they can hold anything.
+nonisolated enum Gemma {
+    private static let quote = "<|\"|>"
+    private static func text(_ s: String) -> [Script.Part] { [.marks(quote), .plain(s), .marks(quote)] }
+    private static func list(_ all: [[Script.Part]], _ open: String, _ close: String) -> [Script.Part] {
+        [.plain(open)] + all.enumerated().flatMap { $0.offset == 0 ? $0.element : [.plain(",")] + $0.element } + [.plain(close)]
+    }
+    private static func value(_ j: JSON) -> [Script.Part] {
+        switch j {
+        case .string(let s): text(s)
+        case .array(let a): list(a.map(value), "[", "]")
+        case .object(let o): list(o.sorted { $0.key < $1.key }.map { [.plain("\($0.key):")] + value($0.value) }, "{", "}")
+        default: [.plain(String(decoding: j.data, as: UTF8.self))]
+        }
+    }
+    private static func field(_ j: JSON) -> [Script.Part] {
+        var all: [[Script.Part]] = []
+        if let d = j["description"].string { all.append([.plain("description:")] + text(d)) }
+        if !j["enum"].array.isEmpty { all.append([.plain("enum:")] + value(j["enum"])) }
+        all.append([.plain("type:")] + text((j["type"].string ?? "string").uppercased()))
+        return list(all, "{", "}")
+    }
+
+    static func offer(_ t: Provider.Offer) -> [Script.Part] {
+        let fields = t.input["properties"].object.sorted { $0.key < $1.key }.map { [.plain("\($0.key):")] + field($0.value) }
+        var inside: [[Script.Part]] = fields.isEmpty ? [] : [[.plain("properties:")] + list(fields, "{", "}")]
+        if !t.input["required"].array.isEmpty { inside.append([.plain("required:")] + value(t.input["required"])) }
+        inside.append([.plain("type:")] + text("OBJECT"))
+        return [.marks("<|tool>"), .plain("declaration:\(t.name){description:")] + text(t.about) + [.plain(",parameters:")] + list(inside, "{", "}") + [.plain("}"), .marks("<tool|>")]
+    }
+    static func call(_ c: Provider.Call) -> [Script.Part] { [.marks("<|tool_call>"), .plain("call:\(c.name)")] + value(c.json) + [.marks("<tool_call|>")] }
+    static func result(_ c: Provider.Call) -> [Script.Part] { [.marks("<|tool_response>"), .plain("response:\(c.name){value:")] + text(c.output) + [.plain("}"), .marks("<tool_response|>")] }
+
+    /// "call:name{key:<|"|>text<|"|>,n:3}" as a name and JSON. Small models leave signs out now and then; what can be
+    /// understood is.
+    static func read(_ s: String) -> (name: String, input: JSON)? {
+        guard let open = s.firstIndex(of: "{") else { return nil }
+        let name = s[..<open].replacing("call:", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var rest = s[open...]
+        guard !name.isEmpty, let j = parse(&rest) else { return nil }
+        return (name, j)
+    }
+
+    private static func blank(_ s: inout Substring) { s = s.drop(while: \.isWhitespace) }
+    private static func quoted(_ s: inout Substring) -> String? {
+        for q in [quote, "\""] where s.hasPrefix(q) {
+            let from = s.dropFirst(q.count)
+            guard let end = from.range(of: q) else {
+                // Never closed: everything up to the end of the call.
+                defer { s = "" }
+                return String(from).trimmingCharacters(in: .init(charactersIn: "}"))
+            }
+            s = from[end.upperBound...]
+            return String(from[..<end.lowerBound])
+        }
+        return nil
+    }
+    private static func parse(_ s: inout Substring) -> JSON? {
+        blank(&s)
+        if let t = quoted(&s) { return .string(t) }
+        if s.first == "{" || s.first == "[" {
+            let object = s.first == "{", close: Character = object ? "}" : "]"
+            var fields: [String: JSON] = [:], all: [JSON] = []
+            s = s.dropFirst()
+            while true {
+                blank(&s)
+                if s.first == "," { s = s.dropFirst(); continue }
+                guard let c = s.first, c != close else { break }
+                if object {
+                    guard let key = quoted(&s) ?? s.firstIndex(of: ":").map({ i in defer { s = s[i...] }; return String(s[..<i]).trimmingCharacters(in: .whitespacesAndNewlines) }) else { return nil }
+                    blank(&s)
+                    guard s.first == ":" else { return nil }
+                    s = s.dropFirst()
+                    guard let v = parse(&s) else { return nil }
+                    fields[key] = v
+                } else {
+                    guard let v = parse(&s) else { return nil }
+                    all.append(v)
+                }
+            }
+            s = s.dropFirst()
+            return object ? .object(fields) : .array(all)
+        }
+        let word = s.prefix { !",}]".contains($0) }
+        guard !word.isEmpty else { return nil }
+        s = s.dropFirst(word.count)
+        let w = word.trimmingCharacters(in: .whitespacesAndNewlines)
+        return w == "true" ? .bool(true) : w == "false" ? .bool(false) : w == "null" ? .null : Double(w).map(JSON.number) ?? .string(w)
+    }
 }
 
 #if canImport(llama)
@@ -148,9 +247,9 @@ actor Engine {
         }
     }
 
-    private func bytes(_ t: llama_token) -> [UInt8] {
+    private func bytes(_ t: llama_token, marks: Bool = false) -> [UInt8] {
         var b = [CChar](repeating: 0, count: 256)
-        let n = llama_token_to_piece(vocab, t, &b, Int32(b.count), 0, false)
+        let n = llama_token_to_piece(vocab, t, &b, Int32(b.count), 0, marks)
         return b.prefix(max(0, Int(n))).map(UInt8.init(bitPattern:))
     }
 
@@ -196,12 +295,13 @@ actor Engine {
     }
 
     /// `thoughts`: how many tokens it may think before it answers; nil for not at all.
-    func answer(_ turns: [Provider.Turn], instructions: String, thoughts: Int?, _ reins: Reins, _ out: @Sendable (Provider.Piece) -> Void) throws {
+    func answer(_ turns: [Provider.Turn], instructions: String, thoughts: Int?, tools: [Provider.Offer] = [], _ reins: Reins, _ out: @Sendable (Provider.Piece) -> Void) throws {
         guard reins.go(), context != nil else { return }
         // The oldest messages are left out when there is no room for all and an answer; several at once, so that the next
         // answers begin with the same ones and nothing has to be read again.
         let room = Int(llama_n_ctx(context)) - 1024 - (thoughts ?? 0)
-        let first = tokens(script.head(instructions, thinks: thoughts != nil))
+        let tools = script.calls ? tools : []
+        let first = tokens(script.head(instructions, thinks: thoughts != nil, tools: tools))
         var said = turns.map { tokens(script.said($0)) }
         while said.count > 1, first.count + said.reduce(0, { $0 + $1.count }) > room { said.removeFirst(min(8, said.count - 1)) }
         while said.count > 1, turns[turns.count - said.count].user == false { said.removeFirst() }
@@ -213,27 +313,73 @@ actor Engine {
             guard try feed(all[read.count...], reins) else { return }
             remember()
         }
-        guard try feed(tokens(script.answer(thinks: thoughts != nil))[...], reins) else { return }
+        // After a tool it goes on in the middle of its answer.
+        let goesOn = turns.last.map { !$0.user && !$0.rounds.isEmpty && $0.text.isEmpty } ?? false
+        guard try feed(tokens(goesOn ? thoughts != nil ? [.marks(script.thoughts)] : [] : script.answer(thinks: thoughts != nil))[...], reins) else { return }
 
         let sampler = llama_sampler_chain_init(llama_sampler_chain_default_params())
         defer { llama_sampler_free(sampler) }
         llama_sampler_chain_add(sampler, llama_sampler_init_penalties(llama_vocab_n_tokens(vocab), 256, script.again, 0, 0))
         llama_sampler_chain_add(sampler, llama_sampler_init_top_k(script.best))
         llama_sampler_chain_add(sampler, llama_sampler_init_top_p(script.share, 1))
-        llama_sampler_chain_add(sampler, llama_sampler_init_temp(script.heat))
+        llama_sampler_chain_add(sampler, llama_sampler_init_temp(tools.isEmpty ? script.heat : min(script.heat, 0.5)))
         llama_sampler_chain_add(sampler, llama_sampler_init_dist(.random(in: 0 ... .max)))
 
         let end = tokens([.marks(script.thoughtsEnd)]).first
+        func sign(_ s: String) -> llama_token? { tools.isEmpty ? nil : tokens([.marks(s)]).first }
+        let (callBegins, callEnds, resultBegins) = (sign("<|tool_call>"), sign("<tool_call|>"), sign("<|tool_response>"))
+        var call: [UInt8]?, asked = 0
+        // It thinks now and then without having been asked to.
+        let thoughtBegins = script.thoughts.contains("channel") ? tokens([.marks("<|channel>")]).first : nil
+        var most = thoughts ?? 0, skip = ""
         var thinking = thoughts != nil, count = 0, letters = Letters(), begun = false
+        // After a tool it may not end without a word: the first one is chosen among those that say something.
+        let talks = goesOn ? llama_sampler_chain_init(llama_sampler_chain_default_params()) : nil
+        defer { if let talks { llama_sampler_free(talks) } }
+        if let talks {
+            let ends = Set([llama_vocab_eos(vocab), llama_vocab_eot(vocab), resultBegins ?? -1] + tokens([.marks(script.end)]).prefix(1)).filter { $0 >= 0 }.map { llama_logit_bias(token: $0, bias: -.infinity) }
+            llama_sampler_chain_add(talks, llama_sampler_init_logit_bias(llama_vocab_n_tokens(vocab), Int32(ends.count), ends))
+            llama_sampler_chain_add(talks, llama_sampler_init_top_k(script.best))
+            llama_sampler_chain_add(talks, llama_sampler_init_top_p(0.9, 1))
+            llama_sampler_chain_add(talks, llama_sampler_init_temp(0.7))
+            llama_sampler_chain_add(talks, llama_sampler_init_dist(.random(in: 0 ... .max)))
+        }
+        var held = ""
         while reins.go() {
-            let t = llama_sampler_sample(sampler, context, -1)
-            let over = llama_vocab_is_eog(vocab, t)
-            if thinking, over || count >= thoughts ?? 0 {
+            let t = llama_sampler_sample(!begun && held.isEmpty && !thinking && call == nil && count < 6 ? talks ?? sampler : sampler, context, -1)
+            if t == thoughtBegins, !thinking, call == nil {
+                guard try feed([t], reins) else { return }
+                (thinking, most, count, letters, skip) = (true, 300, 0, Letters(), "thought\n")
+                continue
+            }
+            // It waits for what comes of its calls.
+            let over = llama_vocab_is_eog(vocab, t) || (t == resultBegins && asked > 0)
+            if t == callBegins, call == nil {
+                guard try feed([t], reins) else { return }
+                (call, thinking) = ([], false)
+                continue
+            }
+            if let c = call {
+                if over || t == callEnds || c.count > 20_000 {
+                    if let r = Gemma.read(String(decoding: c, as: UTF8.self)) {
+                        out(.call(asked, id: "call_\(UUID().uuidString.prefix(12))", name: r.name, input: String(decoding: r.input.data, as: UTF8.self)))
+                        asked += 1
+                    }
+                    call = nil
+                    if over || c.count > 20_000 { return }
+                } else { call = c + bytes(t, marks: true) }
+                guard try feed([t], reins) else { return }
+                continue
+            }
+            if thinking, over || count >= most {
                 guard try feed(tokens([.marks(script.enough)])[...], reins) else { return }
                 (thinking, count, letters) = (false, 0, Letters())
                 continue
             }
-            if over { return }
+            if over {
+                if !held.isEmpty { out(.text(held)) }
+                return
+            }
             guard count < Self.longest, read.count < Int(llama_n_ctx(context)) - 1 else { return out(.cut) }
             guard try feed([t], reins) else { return }
             count += 1
@@ -242,8 +388,28 @@ actor Engine {
                 continue
             }
             var s = letters.take(bytes(t))
-            if thinking { if !s.isEmpty { out(.thinking(s)) } } else {
-                if !begun { s = String(s.drop(while: \.isWhitespace)) }
+            if thinking {
+                // The name of the channel is no thought.
+                while let c = skip.first, s.first == c { (skip, s) = (String(skip.dropFirst()), String(s.dropFirst())) }
+                if !s.isEmpty { out(.thinking(s)) }
+            } else {
+                if !begun {
+                    // Now and then it forgets the sign before a call, and writes "web_search{…" as if it were words.
+                    held = String((held + s).drop(while: \.isWhitespace))
+                    let names = tools.flatMap { ["\($0.name){", "call:\($0.name){"] }, starts = names + tools.map { "\($0.name):" }
+                    // … or "remember: …", where there is only one thing to say.
+                    let short = tools.first { held.hasPrefix("\($0.name):") && $0.input["required"].array.count == 1 }
+                    if let t = short, let key = t.input["required"].strings.first {
+                        (call, held) = (Array("call:\(t.name){\(key):<|\"|>\(held.dropFirst(t.name.count + 1).drop(while: \.isWhitespace))".utf8), "")
+                        continue
+                    }
+                    if names.contains(where: held.hasPrefix) {
+                        (call, held) = (Array(held.utf8), "")
+                        continue
+                    }
+                    if held.isEmpty || starts.contains(where: { $0.hasPrefix(held) }) { continue }
+                    (s, held) = (held, "")
+                }
                 if !s.isEmpty {
                     begun = true
                     out(.text(s))
@@ -257,6 +423,6 @@ actor Engine {
 actor Engine {
     func sleep() {}
     func wake(_: URL) throws { throw Failure("A model on the phone needs a real iPhone, not the simulator.") }
-    func answer(_: [Provider.Turn], instructions _: String, thoughts _: Int?, _: Reins, _: @Sendable (Provider.Piece) -> Void) throws {}
+    func answer(_: [Provider.Turn], instructions _: String, thoughts _: Int?, tools _: [Provider.Offer] = [], _: Reins, _: @Sendable (Provider.Piece) -> Void) throws {}
 }
 #endif
