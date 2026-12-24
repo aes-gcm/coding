@@ -10,8 +10,8 @@
 // deleted, and everything is in the app alone. iOS keeps the keychain when an app is deleted. After that the folder has to be
 // opened once by hand; no app may open one by itself.
 //
-// iOS does not always give the folder when the app starts, although it is there. So one refusal means nothing: the app looks
-// again for a while, and whenever it comes back to the front. What changes meanwhile is put into the folder later.
+// When iOS does not give the folder at the start (its signature: Signature.swift; or the folder was moved, or is late), the app
+// looks again for a while, and whenever it comes back to the front. What changes meanwhile is put into the folder later.
 import CryptoKit
 import Foundation
 import Observation
@@ -237,7 +237,7 @@ import Observation
 
     func seal(_ name: String, _ d: Data) {
         guard root != nil else { return fallBehind() }
-        guard let key = key(make: false), let c = try? AES.GCM.seal(d, using: key, authenticating: Data(name.utf8)).combined else { return }
+        guard let key = key(make: true), let c = try? AES.GCM.seal(d, using: key, authenticating: Data(name.utf8)).combined else { return }
         write("\(name).sealed", c)
     }
 
@@ -246,6 +246,9 @@ import Observation
         guard let f = root?.appending(path: "\(name).sealed"), let c = try? Data(contentsOf: f), let key = key(make: false), let box = try? AES.GCM.SealedBox(combined: c) else { return nil }
         return try? AES.GCM.open(box, using: key, authenticating: Data(name.utf8))
     }
+
+    /// It is there, and the key it was closed with is not.
+    func isLocked(_ name: String) -> Bool { root.map { Self.there($0.appending(path: "\(name).sealed")) } == true && unseal(name) == nil }
 
     /// Until everything is written.
     func settle() async { await withCheckedContinuation { c in hand.async { c.resume() } } }

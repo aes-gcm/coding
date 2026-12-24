@@ -292,6 +292,19 @@ struct KeepScreen: View {
                 } footer: { note("After installing the app again, tap Open the folder. Keys and computers are locked in it: only this iPhone can open them.") }
                 SwiftUI.Section { Button("Open another folder") { pick = .open(keep.place?.deletingLastPathComponent()) }.disabled(busy) } footer: { note("Everything moves there. If a folder \"\(Keep.name)\" from before is still there, open it: what is in it comes back.") }
                 off("The folder \"\(Keep.name)\" is deleted. Everything stays in the app, and goes together with it when you delete the app.", "Turn off and delete the folder", "Turn it off before you delete the app if nothing shall be left on this iPhone.")
+            } else if let id = Signature.wants {
+                SwiftUI.Section {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("iOS gives this app no folder").fontWeight(.semibold)
+                        Text("Its certificate is for another bundle ID. The button Open does nothing then, and a folder is lost when the app is closed. To change that:").fixedSize(horizontal: false, vertical: true)
+                        line(1, "In your signing app, change the bundle ID of coding to the one below, then sign and install it")
+                        line(2, "It comes as a second app. Open the folder there: Settings, Keep my data")
+                        line(3, "When everything is there, delete this one")
+                    }
+                    .padding(.vertical, 4)
+                    Button { copy(id) } label: { HStack { Text(id).monospaced().lineLimit(1).minimumScaleFactor(0.6); Spacer(); Image(systemName: "doc.on.doc").foregroundStyle(.secondary) } }.accessibilityLabel("Copy the bundle ID \(id)")
+                } footer: { note("Only one app on this iPhone can have this bundle ID: another one that has it would be replaced.") }
+                if keep.chosen { off("The app forgets the folder. It is still there, with the models in it.", "Turn off", "What is in the app stays in it.") }
             } else if keep.chosen, keep.lost == nil {
                 SwiftUI.Section { HStack(spacing: 12) { ProgressView(); Text("Looking for the folder \"\(Keep.name)\"") } }
                 open(first: false)
@@ -358,12 +371,26 @@ struct KeepScreen: View {
     }
 }
 
+/// Files to read. As copies: that works with every signature (Signature.swift).
+struct FilePicker: UIViewControllerRepresentable {
+    let types: [UTType]
+    let done: ([URL]) -> Void
+    func makeCoordinator() -> FolderPicker.Ear { .init(done) }
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let p = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
+        p.allowsMultipleSelection = true
+        p.delegate = context.coordinator
+        return p
+    }
+    func updateUIViewController(_: UIDocumentPickerViewController, context _: Context) {}
+}
+
 /// iOS shows where a new folder shall be, or which one shall be opened; the app may use it from then on.
 struct FolderPicker: UIViewControllerRepresentable {
     var new: String?
     var at: URL?
     let done: (URL?) -> Void
-    func makeCoordinator() -> Ear { Ear(done) }
+    func makeCoordinator() -> Ear { Ear { [done] in done($0.first) } }
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
         let p: UIDocumentPickerViewController
         if let new {
@@ -380,9 +407,9 @@ struct FolderPicker: UIViewControllerRepresentable {
     func updateUIViewController(_: UIDocumentPickerViewController, context _: Context) {}
 
     final class Ear: NSObject, UIDocumentPickerDelegate {
-        let done: (URL?) -> Void
-        init(_ d: @escaping (URL?) -> Void) { done = d }
-        func documentPicker(_: UIDocumentPickerViewController, didPickDocumentsAt u: [URL]) { done(u.first) }
-        func documentPickerWasCancelled(_: UIDocumentPickerViewController) { done(nil) }
+        let done: ([URL]) -> Void
+        init(_ d: @escaping ([URL]) -> Void) { done = d }
+        func documentPicker(_: UIDocumentPickerViewController, didPickDocumentsAt u: [URL]) { done(u) }
+        func documentPickerWasCancelled(_: UIDocumentPickerViewController) { done([]) }
     }
 }

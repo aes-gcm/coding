@@ -195,9 +195,18 @@ struct Composer: View {
             Task { for p in now { await phone.attempt { if let d = try await p.loadTransferable(type: Data.self) { try await draft.add(picture: d) } } } }
         }
         .fullScreenCover(isPresented: $camera) { CameraView { d in Task { await phone.attempt { try await draft.add(picture: d) } } }.ignoresSafeArea() }
-        .fileImporter(isPresented: $files, allowedContentTypes: [.image, .text, .sourceCode, .json, .log], allowsMultipleSelection: true) { r in
-            guard case .success(let urls) = r else { return }
-            Task { for u in urls { await phone.attempt { try await draft.add(file: u) } } }
+        .sheet(isPresented: $files) {
+            FilePicker(types: [.image, .text, .sourceCode, .json, .log]) { urls in
+                files = false
+                Task {
+                    for u in urls {
+                        await phone.attempt { try await draft.add(file: u) }
+                        // Only the copy that iOS has made for the app.
+                        if u.resolvingSymlinksInPath().path.hasPrefix(URL.temporaryDirectory.resolvingSymlinksInPath().path) { try? FileManager.default.removeItem(at: u) }
+                    }
+                }
+            }
+            .ignoresSafeArea()
         }
         .onChange(of: scene) { _, now in if now == .background { Task { await voice.end(into: draft) } } }
         .onDisappear { Task { await voice.end(into: draft) } }

@@ -103,7 +103,7 @@ struct ChatList: View {
                 // The app was here before, and what it knew is still on this phone.
                 Notice(icon: "externaldrive", title: "Bring everything back", text: "You had turned on Keep my data: your chats, services, computers and models are in the folder \"\(Keep.name)\" on this iPhone. Tap Open once, and they are here again.") {
                     VStack(spacing: 10) {
-                        Button("Open the folder") { opening = true }.buttonStyle(MainButton())
+                        Button("Open the folder") { if Signature.wants == nil { opening = true } else { phone.path = [.settings, .keep] } }.buttonStyle(MainButton())
                         Button("Begin anew") { withAnimation { phone.keep.forget(); anew = true } }.buttonStyle(MainButton(quiet: true))
                     }
                     .frame(maxWidth: 260)

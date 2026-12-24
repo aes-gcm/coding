@@ -159,6 +159,7 @@ enum Route: Hashable {
     func keep(in folder: URL) async {
         await attempt {
             try keep.open(folder)
+            let locked = keep.isLocked("services")
             let came = await chats.bringTogether(), had = hosts.count
             if let vault {
                 if let d = keep.unseal("computers") { try? vault.restore(d) }
@@ -166,7 +167,7 @@ enum Route: Hashable {
                 keepHosts()
             }
             let n = [(came.chats, "chat"), (came.services, "service"), (hosts.count - had, "computer")].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)\($0.0 == 1 ? "" : "s")" }
-            say(n.isEmpty ? "Everything is kept there from now on" : "Back again: \(n.joined(separator: ", "))")
+            say((n.isEmpty ? "Everything is kept there from now on" : "Back again: \(n.joined(separator: ", "))") + (locked ? ". The key of the services from before is gone: add them again." : ""))
         }
     }
 

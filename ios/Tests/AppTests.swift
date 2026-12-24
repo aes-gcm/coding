@@ -694,6 +694,16 @@ private func change(_ j: JSON) throws -> SessionChange { try #require(SessionCha
     }
 }
 
+@Suite struct SignatureTests {
+    @Test func whoseCertificate() {
+        func profile(_ id: String) -> Data { Data([0x30, 0x82, 0xff, 0x00]) + Data("<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict><key>Entitlements</key><dict><key>application-identifier</key><string>\(id)</string></dict></dict></plist>".utf8) + Data([0xa0, 0x80, 0xff]) }
+        #expect(Signature.wanted(by: profile("TEAM.app.example.fixed"), of: "a.b.coding") == "app.example.fixed")
+        for right in ["TEAM.a.b.coding", "TEAM.*", "TEAM.a.b.*"] { #expect(Signature.wanted(by: profile(right), of: "a.b.coding") == nil) }
+        #expect(Signature.wanted(by: profile("TEAM.c.*"), of: "a.b.coding") == "c.*")
+        #expect(Signature.wanted(by: Data("nothing".utf8), of: "a.b.coding") == nil)
+    }
+}
+
 @Suite struct PictureTests {
     @Test func picturesInEveryForm() async throws {
         let d = Data([1, 2, 3]), b = d.base64EncodedString()

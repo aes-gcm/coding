@@ -50,6 +50,11 @@ signed with. The web app has them.
 - `ios/build.sh project`, open `ios/coding.xcodeproj`, choose your team under Signing and run it. With a free Apple
   account it works for 7 days.
 
+Many certificates are for one bundle identifier only (in the `.mobileprovision`: `application-identifier`, after the team). An
+app with another one runs, but iOS gives it no folders, so that "Keep my data" cannot work: Open does nothing, and a folder is
+lost with the next start. The app says so there, and shows the right one. Set it in the signing app, or build with
+`BUNDLE_ID=the.right.one ios/build.sh`. iOS takes it for another app then, next to the one that is installed.
+
 A new version is installed over the old one if the bundle identifier and the team stay the same; computers, services and
 chats stay. With a certificate of another team the old app has to be removed first: turn on Keep my data before. Chats and
 models come back then; services and computers have to be added again, as the key that opens them belongs to the team.
@@ -109,6 +114,8 @@ stable-diffusion.cpp, which `ios/brush.sh` builds from certain sources, as nobod
   service that refuses tools is asked without them. What was done is kept in the message as `Step`s.
 - After the last message of the user the engine keeps a copy of the changing part of the model's memory. The next question
   starts from there, so only what is new has to be read, however long the conversation is.
+- `Signature.swift` sees whether the certificate is for this app. To try the other case in the simulator, give the target an
+  entitlements file with another `application-identifier`: iOS 26 refuses folders there just as on a phone.
 - `Brush.swift` draws with stable-diffusion.cpp. Its three files are only mapped into memory (0.3 GB instead of 3.6 count
   against the limit), and everything is given back after each picture. The model that talks is put to sleep before.
 - Both libraries have ggml inside, in different versions. So `brush.sh` hides everything but the functions of the library.
