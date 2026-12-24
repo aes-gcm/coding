@@ -33,6 +33,8 @@ type, space, and things that move the way a hand expects.
 
 ## Two halves
 
+On a phone. On a computer coding is the agent itself: see [Adapting it](#adapting-it).
+
 **Chat** talks to any model, with the user's own keys; everything stays on the device. **Code** shows the sessions of the user's
 computers. The switch is at the bottom left of the first screen; the app remembers which one was open.
 
@@ -123,15 +125,18 @@ switches, its dates and its haptics, and make its settings for large text, dark 
 ripples in `ink`. Back is the gesture of the system, predictive. Sheets are modal bottom sheets, menus are dropdown menus, a long
 press selects. The bar at the bottom floats over the list and leaves room for the system's own. Edge to edge everywhere.
 
-**macOS.** A window, not a large phone. The first screen becomes the sidebar (Chat or Code at its top, then computers, sessions and
-chats), the conversation is beside it, 760 wide at most. Steps and settings of a session open in a panel at the right or a
-popover instead of a sheet; settings are the window of ⌘,. Enter sends, shift-Enter makes a line; ⌘N new, ⌘F search, ⌘. or Esc
-stops, ⌘⇧C copies the last answer. What needs a swipe or a long press on the phone is a right click here, and something to see
-under the pointer. Files and pictures are dropped into the conversation or pasted.
+**macOS, and later Windows.** Another kind of app: not the phone's, but the terminal agent itself (`src/`) in a window. It works in
+folders of this computer, with the settings, models and chats of `~/.coding`, and phones link to it. It has no Chat half, no
+other computers, and no models of its own. From here it takes the look, the conversation, the steps, the cards, the message
+field and the words. The sidebar holds what is new, open sessions and saved chats; the conversation beside it is 760 wide at
+most. Steps and what belongs to a session open in a panel at the right or a popover instead of a sheet; settings are the window
+of ⌘,. Enter sends, shift-Enter makes a line, Esc stops; ⌘N new, ⌘O a folder, ⌘F search. `/`, `@` and `!` work in the message
+field as in the terminal. What needs a swipe or a long press on the phone is a right click here, and something to see under the
+pointer. Files, folders and pictures are dropped into the window or pasted.
 
 ## The way to the computers
 
-Every app speaks the same protocol, and nothing on the computers or at the relay changes for a new one:
+Every app for a phone speaks the same protocol, and nothing on the computers or at the relay changes for a new one:
 
 - `docs/REMOTE.md`: how it works, and **"Security, and what must stay true"**, which holds for every app;
 - `docs/IPHONE.md`: the same for an app instead of a page, and what was learned on the way;
