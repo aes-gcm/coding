@@ -152,9 +152,9 @@ struct TalkScreen: View {
         if let s = talk.state {
             // "Group › Name": the name says enough here.
             return Tuning(model: s.model.components(separatedBy: " › ").last ?? s.model, effort: s.effort, efforts: Tuning.all(s.efforts),
-                          setEffort: { e in if let sid = talk.sid { Task { await phone.attempt { try await host.session(sid, "effort", ["effort": .string(e)]) } } } }, pickModel: { sheet = .sessionModel })
+                          setEffort: { e in if let sid = talk.sid { Task { if await phone.attempt({ try await host.session(sid, "effort", ["effort": .string(e)]) }) != nil { host.chose(effort: e) } } } }, pickModel: { sheet = .sessionModel })
         }
-        return Tuning(model: talk.startModel?.name ?? "Model", effort: talk.effort, efforts: [("", "Usual effort")] + Tuning.all(Talk.efforts), setEffort: { talk.effort = $0 }, pickModel: { sheet = .model })
+        return Tuning(model: talk.startModel?.name ?? "Model", effort: talk.startEffort, efforts: (host.models?.effort == nil ? [("", "Usual effort")] : []) + Tuning.all(Talk.efforts), setEffort: { talk.effort = $0 }, pickModel: { sheet = .model })
     }
     private var voices: [Host] { [host] + phone.hosts.filter { $0 !== host && $0.phase == .ready } }
     private var placeholder: String {
@@ -285,7 +285,7 @@ private struct SessionModelSheet: View {
             ZStack {
                 if let models {
                     ModelList(models: models, chosen: talk.state?.modelRef) { ref in
-                        if let sid = talk.sid { Task { await phone.attempt { try await talk.host.session(sid, "model", ["ref": .string(ref)]) } } }
+                        if let sid = talk.sid { Task { if await phone.attempt({ try await talk.host.session(sid, "model", ["ref": .string(ref)]) }) != nil { talk.host.chose(model: ref) } } }
                         dismiss()
                     }
                 } else { ProgressView().navigationTitle("Model").navigationBarTitleDisplayMode(.inline) }

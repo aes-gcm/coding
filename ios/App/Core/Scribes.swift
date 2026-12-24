@@ -351,13 +351,29 @@ final class ElevenScribe: Scribe {
         return URL(string: "https://api.elevenlabs.io")!
     }
 
+    /// Words to expect. Without them it writes "Cloud Code", and "SSA" for SSH. As in src/voice/terms.ts; it takes 100, of 1000
+    /// letters together.
+    nonisolated static let terms = [
+        "Claude Code", "Codex", "Cursor", "GitHub", "GitHub Actions", "GitLab", "git", "commit", "push", "pull request", "merge", "rebase", "branch", "main", "diff",
+        "SSH", "API", "API key", "SDK", "CLI", "MCP", "URL", "JSON", "YAML", "SQL", "HTTP", "HTTPS", "WebSocket", "OAuth", "localhost", "endpoint", "webhook", "frontend", "backend", "middleware",
+        "TypeScript", "JavaScript", "Python", "Rust", "Swift", "Node.js", "npm", "React", "Next.js", "useEffect", "Tailwind", "CSS", "HTML",
+        "Docker", "Kubernetes", "Linux", "Ubuntu", "macOS", "iOS", "Xcode", "VS Code", "tmux", "Cloudflare", "Vercel", "Supabase", "Postgres", "Redis", "AWS",
+        "LLM", "Claude", "Opus", "Sonnet", "GPT", "OpenAI", "Anthropic", "Gemini", "DeepSeek", "Kimi", "Qwen", "GLM", "Llama", "refactor", "deploy", "README",
+    ]
+
+    static func live(_ language: String) -> URL {
+        var c = URLComponents(url: base.appending(path: "v1/speech-to-text/realtime"), resolvingAgainstBaseURL: false)!
+        c.scheme = c.scheme == "https" ? "wss" : "ws"
+        // no_verbatim: without "er", "um" and false starts. multilang_mode: a sentence in two languages, each in its own script.
+        c.queryItems = [("model_id", "scribe_v3_live"), ("audio_format", "pcm_16000"), ("commit_strategy", "manual"), ("no_verbatim", "true"), language.isEmpty ? ("multilang_mode", "true") : ("language_code", language)].map { URLQueryItem(name: $0.0, value: $0.1) }
+            + terms.map { URLQueryItem(name: "keyterms", value: $0) }
+        return c.url!
+    }
+
     private var text: String { (committed + (partial.isEmpty ? [] : [partial])).joined(separator: " ") }
 
     func begin(onText: @escaping (String) -> Void, onEnd _: @escaping () -> Void) async throws {
-        var c = URLComponents(url: Self.base.appending(path: "v1/speech-to-text/realtime"), resolvingAgainstBaseURL: false)!
-        c.scheme = c.scheme == "https" ? "wss" : "ws"
-        c.queryItems = [.init(name: "model_id", value: "scribe_v2_realtime"), .init(name: "audio_format", value: "pcm_16000"), .init(name: "commit_strategy", value: "manual")] + (language.isEmpty ? [] : [.init(name: "language_code", value: language)])
-        var r = URLRequest(url: c.url!)
+        var r = URLRequest(url: Self.live(language))
         r.setValue(key, forHTTPHeaderField: "xi-api-key")
         let s = Upload.session.webSocketTask(with: r)
         socket = s
@@ -419,7 +435,7 @@ final class ElevenScribe: Scribe {
         for (i, m) in ["scribe_v3", "scribe_v2"].enumerated() {
             var r = URLRequest(url: Self.base.appending(path: "v1/speech-to-text"))
             r.setValue(key, forHTTPHeaderField: "xi-api-key")
-            do { return try await Upload.send(all, to: "ElevenLabs", r, fields: [("model_id", m), ("tag_audio_events", "false")] + (language.isEmpty ? [] : [("language_code", language)])) } catch let e as Provider.Refused where (400 ..< 500).contains(e.code) && e.code != 401 && i == 0 && e.text.localizedCaseInsensitiveContains("model") { continue }
+            do { return try await Upload.send(all, to: "ElevenLabs", r, fields: [("model_id", m), ("tag_audio_events", "false"), ("no_verbatim", "true")] + Self.terms.map { ("keyterms", $0) } + (language.isEmpty ? [] : [("language_code", language)])) } catch let e as Provider.Refused where (400 ..< 500).contains(e.code) && e.code != 401 && i == 0 && e.text.localizedCaseInsensitiveContains("model") { continue }
         }
         return text
     }

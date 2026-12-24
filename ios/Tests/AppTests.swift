@@ -330,6 +330,17 @@ private func change(_ j: JSON) throws -> SessionChange { try #require(SessionCha
         #expect(PhoneScribe.join("", "a") == "a" && PhoneScribe.join("a", "b") == "a b" && PhoneScribe.join("a ", "b") == "a b" && PhoneScribe.join("a", ", b") == "a, b" && PhoneScribe.join("a", "") == "a")
     }
 
+    @MainActor @Test func whatElevenLabsIsAsked() throws {
+        func asked(_ language: String) -> [String: [String]] {
+            Dictionary(grouping: URLComponents(url: ElevenScribe.live(language), resolvingAgainstBaseURL: false)?.queryItems ?? [], by: \.name).mapValues { $0.compactMap(\.value) }
+        }
+        let auto = asked(""), one = asked("ru")
+        #expect(auto["model_id"] == ["scribe_v3_live"] && auto["no_verbatim"] == ["true"] && auto["multilang_mode"] == ["true"] && auto["language_code"] == nil)
+        #expect(one["language_code"] == ["ru"] && one["multilang_mode"] == nil)
+        let terms = try #require(auto["keyterms"])
+        #expect(terms.contains("Claude Code") && terms.count <= 100 && terms.joined().count <= 1000, "more than that, and it refuses all")
+    }
+
     @MainActor @Test func whoWritesItDown() throws {
         var v = VoiceSettings()
         #expect(try v.scribe([]) is PhoneScribe, "without a computer there is this phone")

@@ -147,6 +147,8 @@ extension Draft {
     // ---- a new one ------------------------------------------------------------------------------
 
     var startFolder: String { cwd.isEmpty ? host.folders.map { $0.recent.first ?? $0.home } ?? "" : cwd }
+    /// Empty: a computer with an older coding, which does not say it.
+    var startEffort: String { effort.isEmpty ? host.models?.effort ?? "" : effort }
     var startModel: Model? {
         let usual = isNew ? host.models?.current : listed?.model
         let ref = model.isEmpty ? usual : model
@@ -228,7 +230,7 @@ extension Draft {
         switch place {
         case .new:
             p["cwd"] = .string(startFolder)
-            if !model.isEmpty, model != host.models?.current { p["model"] = .string(model) }
+            if !model.isEmpty { p["model"] = .string(model) }
             let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
             if !n.isEmpty { p["name"] = .string(n) }
         case .chat(let id):
@@ -240,6 +242,7 @@ extension Draft {
             sent = nil
             return false
         }
+        host.chose(model: model, effort: effort)
         // With its conversation here already, one turns into the other without a gap.
         try? await host.watch(sid)
         for _ in 0 ..< 60 where host.mirrors[sid] == nil && host.phase == .ready { try? await Task.sleep(for: .milliseconds(50)) }

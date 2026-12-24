@@ -16,7 +16,7 @@ import Observation
     }
 
     struct Folders { let home: String, recent: [String] }
-    struct Models { let all: [Model], current: String? }
+    struct Models { let all: [Model]; var current: String?, effort: String? }
 
     let id: String
     var saved: SavedHost
@@ -363,6 +363,12 @@ import Observation
         let (folders, models) = try await (f, m)
         guard known else { return }
         self.folders = Folders(home: folders["home"].string ?? "", recent: folders["recent"].strings)
-        self.models = Models(all: models["models"].array.compactMap(Model.init), current: models["current"].string)
+        self.models = Models(all: models["models"].array.compactMap(Model.init), current: models["current"].string, effort: models["effort"].string)
+    }
+
+    /// The computer starts the next session with what was chosen last; the screen for it says so at once.
+    func chose(model: String = "", effort: String = "") {
+        if !model.isEmpty { models?.current = model }
+        if !effort.isEmpty, models?.effort != nil { models?.effort = effort }
     }
 }
