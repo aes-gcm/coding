@@ -101,7 +101,7 @@ struct ChatList: View {
         Group {
             if !phone.chats.loaded { Color.clear } else if phone.keep.remembered, phone.chats.sources.isEmpty, phone.chats.all.isEmpty {
                 // The app was here before, and what it knew is still on this phone.
-                Notice(icon: "externaldrive", title: "Bring everything back", text: "You had turned on Keep my data: your chats, services, computers and models are in the folder \"\(Keep.name)\" on this iPhone. Open it once, and they are here again.") {
+                Notice(icon: "externaldrive", title: "Bring everything back", text: "You had turned on Keep my data: your chats, services, computers and models are in the folder \"\(Keep.name)\" on this iPhone. Tap Open once, and they are here again.") {
                     VStack(spacing: 10) {
                         Button("Open the folder") { opening = true }.buttonStyle(MainButton())
                         Button("Begin anew") { withAnimation { phone.keep.forget(); anew = true } }.buttonStyle(MainButton(quiet: true))
@@ -135,7 +135,7 @@ struct ChatList: View {
             }
         }
         .navigationTitle("Chats").navigationBarTitleDisplayMode(.inline)
-        .fileImporter(isPresented: $opening, allowedContentTypes: [.folder]) { r in if case .success(let u) = r { Task { await phone.keep(in: u) } } }
+        .sheet(isPresented: $opening) { FolderPicker(at: phone.keep.place) { u in opening = false; if let u { Task { await phone.keep(in: u) } } }.ignoresSafeArea() }
         .alert("Name of the chat", isPresented: Binding { renaming != nil } set: { if !$0 { renaming = nil } }) {
             TextField("Name", text: $title)
             Button("Save") { if let c = renaming { phone.chats.rename(c, title) } }

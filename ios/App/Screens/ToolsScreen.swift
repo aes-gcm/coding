@@ -273,8 +273,10 @@ private struct ServerSheet: View {
 
 struct KeepScreen: View {
     @Environment(Phone.self) private var phone
-    @State var choosing = false
-    @State var opening = false
+    private enum Pick: Identifiable { case new, open(URL?); var id: Bool { if case .new = self { true } else { false } } }
+    @State private var pick: Pick?
+    /// The folder in which a second one was made by mistake.
+    @State private var around: URL?
     @State var busy = false
 
     var body: some View {
@@ -284,32 +286,68 @@ struct KeepScreen: View {
                 SwiftUI.Section {
                     VStack(alignment: .leading, spacing: 6) {
                         Label { Text("On").fontWeight(.semibold) } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.good) }
-                        Text("Your chats, services, computers and models stay on this iPhone when you delete the app. They are in the folder \"\(Keep.name)\", which you see in the Files app.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Text("Your chats, services, computers and models stay on this iPhone when you delete the app. In the Files app they are under On My iPhone, in the folder \"\(keep.shown)\".").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.vertical, 4)
-                } footer: { Text("After installing the app again, tap Bring everything back and open that folder. Keys and computers are locked in it: only this iPhone can open them.").foregroundStyle(.secondary) }
-                SwiftUI.Section { Sure(label: busy ? "One moment" : "Turn off", question: "The folder \"\(Keep.name)\" is deleted. Everything stays in the app, and goes together with it when you delete the app.", yes: "Turn off and delete the folder") { Task { busy = true; await phone.stopKeeping(); busy = false } } } footer: { Text("Turn it off before you delete the app if nothing shall be left on this iPhone.").foregroundStyle(.secondary) }
+                } footer: { note("After installing the app again, tap Open the folder. Keys and computers are locked in it: only this iPhone can open them.") }
+                SwiftUI.Section { Button("Open another folder") { pick = .open(keep.place?.deletingLastPathComponent()) }.disabled(busy) } footer: { note("Everything moves there. If a folder \"\(Keep.name)\" from before is still there, open it: what is in it comes back.") }
+                off("The folder \"\(Keep.name)\" is deleted. Everything stays in the app, and goes together with it when you delete the app.", "Turn off and delete the folder", "Turn it off before you delete the app if nothing shall be left on this iPhone.")
+            } else if keep.chosen, keep.lost == nil {
+                SwiftUI.Section { HStack(spacing: 12) { ProgressView(); Text("Looking for the folder \"\(Keep.name)\"") } }
+                open(first: false)
+            } else if keep.chosen || keep.remembered {
+                SwiftUI.Section {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(keep.chosen ? "iOS does not give the app the folder \"\(Keep.name)\" any more. Open it again, and everything in it is used as before." : "Your data from before is in the folder \"\(Keep.name)\" on this iPhone. Open it, and everything is here again.").fixedSize(horizontal: false, vertical: true)
+                        line(1, "Tap the button below")
+                        line(2, "If another place comes up, go to On My iPhone and tap \"\(Keep.name)\"")
+                        line(3, "Tap Open")
+                    }
+                    .padding(.vertical, 4)
+                    open(first: true)
+                } footer: { if let why = keep.lost, !why.isEmpty { note("Why: \(why)") } }
+                SwiftUI.Section { Button("Make a new folder") { pick = .new }.disabled(busy) } footer: { note("If the old one is deleted.") }
+                if keep.chosen { off("The app forgets the folder. If it is still there, delete it in the Files app.", "Turn off", "What is in the app stays in it.") }
             } else {
                 SwiftUI.Section {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text(keep.lost ? "The folder is gone. Choose a place for a new one." : "Off: when you delete the app, everything in it is deleted too. Turn it on if you install the app anew from time to time: chats, services with their keys, computers and models then stay in a folder on this iPhone.").fixedSize(horizontal: false, vertical: true)
+                        Text("Off: when you delete the app, everything in it is deleted too. Turn it on if you install the app anew from time to time: chats, services with their keys, computers and models then stay in a folder on this iPhone.").fixedSize(horizontal: false, vertical: true)
                         line(1, "Tap the button below")
                         line(2, "Go to On My iPhone: tap the arrow at the top left, until that is the title")
                         line(3, "Tap Save")
                     }
                     .padding(.vertical, 4)
-                    Button(busy ? "One moment" : "Turn on and choose the place") { choosing = true }.fontWeight(.semibold).disabled(busy)
-                } footer: { Text("It makes the folder \"\(Keep.name)\" there. Keys and computers are locked in it: only this iPhone can open them.").foregroundStyle(.secondary) }
-                SwiftUI.Section { Button("Bring everything back") { opening = true }.disabled(busy) } footer: { Text("After installing the app again: open the folder \"\(Keep.name)\".").foregroundStyle(.secondary) }
+                    Button(busy ? "One moment" : "Turn on and choose the place") { pick = .new }.fontWeight(.semibold).disabled(busy)
+                } footer: { note("It makes the folder \"\(Keep.name)\" there. Keys and computers are locked in it: only this iPhone can open them.") }
+                SwiftUI.Section { open(first: false) } footer: { note("If \"\(Keep.name)\" is on this iPhone already: open it, and everything in it is used again.") }
             }
         }
         .foregroundStyle(Color.ink)
         .navigationTitle("Keep my data").navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $choosing) { FolderMaker { u in choosing = false; if let u { take(u) } }.ignoresSafeArea() }
-        .fileImporter(isPresented: $opening, allowedContentTypes: [.folder]) { if case .success(let u) = $0 { take(u) } }
+        .sheet(item: $pick) { p in
+            switch p {
+            case .new: FolderPicker(new: keep.newName) { u in pick = nil; if let u { made(u) } }.ignoresSafeArea()
+            case .open(let at): FolderPicker(at: at) { u in pick = nil; if let u { take(u) } }.ignoresSafeArea()
+            }
+        }
+        .alert("This folder is there already", isPresented: Binding { around != nil } set: { if !$0 { around = nil } }, presenting: around) { u in
+            Button("Open it") { pick = .open(u) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in Text("You were inside \"\(Keep.name)\". To use it with everything in it, tap Open in the next window.") }
     }
 
+    private func note(_ t: String) -> some View { Text(t).foregroundStyle(.secondary) }
     private func line(_ n: Int, _ t: String) -> some View { HStack(alignment: .firstTextBaseline, spacing: 10) { Text("\(n)").fontWeight(.semibold).monospacedDigit(); Text(t).fixedSize(horizontal: false, vertical: true) } }
+    private func open(first: Bool) -> some View { Button(first && busy ? "One moment" : "Open the folder") { pick = .open(phone.keep.place) }.fontWeight(first ? .semibold : .regular).disabled(busy) }
+    private func off(_ question: String, _ yes: String, _ after: String) -> some View {
+        SwiftUI.Section { Sure(label: busy ? "One moment" : "Turn off", question: question, yes: yes) { Task { busy = true; await phone.stopKeeping(); busy = false } } } footer: { note(after) }
+    }
+
+    private func made(_ u: URL) {
+        guard let old = Keep.around(u) else { return take(u) }
+        Keep.discard(u)
+        around = old
+    }
 
     private func take(_ u: URL) {
         busy = true
@@ -320,14 +358,22 @@ struct KeepScreen: View {
     }
 }
 
-/// iOS shows where the new folder shall be; the app may use it from then on.
-private struct FolderMaker: UIViewControllerRepresentable {
+/// iOS shows where a new folder shall be, or which one shall be opened; the app may use it from then on.
+struct FolderPicker: UIViewControllerRepresentable {
+    var new: String?
+    var at: URL?
     let done: (URL?) -> Void
     func makeCoordinator() -> Ear { Ear(done) }
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let f = URL.temporaryDirectory.appending(path: Keep.name, directoryHint: .isDirectory)
-        try? FileManager.default.createDirectory(at: f, withIntermediateDirectories: true)
-        let p = UIDocumentPickerViewController(forExporting: [f], asCopy: false)
+        let p: UIDocumentPickerViewController
+        if let new {
+            let f = URL.temporaryDirectory.appending(path: new, directoryHint: .isDirectory)
+            try? FileManager.default.createDirectory(at: f, withIntermediateDirectories: true)
+            p = UIDocumentPickerViewController(forExporting: [f], asCopy: false)
+        } else {
+            p = UIDocumentPickerViewController(forOpeningContentTypes: [.folder])
+            p.directoryURL = at
+        }
         p.delegate = context.coordinator
         return p
     }

@@ -563,7 +563,8 @@ private func change(_ j: JSON) throws -> SessionChange { try #require(SessionCha
         try k.open(outside)
         _ = await c.bringTogether()
         await k.settle()
-        let sealed = try Data(contentsOf: outside.appending(path: "services.sealed"))
+        let folder = outside.appending(path: Keep.name)
+        let sealed = try Data(contentsOf: folder.appending(path: "services.sealed"))
         #expect(sealed.range(of: Data("secret-key".utf8)) == nil)
         // Another app, that is: the same one after it was deleted.
         let (k2, c2) = app("two")
@@ -573,9 +574,123 @@ private func change(_ j: JSON) throws -> SessionChange { try #require(SessionCha
         let came = await c2.bringTogether()
         #expect(came.services == 1 && c2.providers == c.providers && c2.tools.settings.memory.map(\.text) == ["Likes tea"])
         // Turned off, nothing is left of it, neither in the folder nor in the keychain.
-        await k2.stop()
+        #expect(await k2.stop())
         #expect((try? FileManager.default.contentsOfDirectory(atPath: outside.path(percentEncoded: false))) ?? [] == [] && !k2.remembered)
         #expect(!app("three").0.remembered)
+    }
+
+    /// A place outside, an app that starts again and again in the same place, and a model that is small.
+    @MainActor private final class World {
+        let f = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        var outside: URL { f.appending(path: "phone", directoryHint: .isDirectory) }
+        var folder: URL { outside.appending(path: Keep.name, directoryHint: .isDirectory) }
+        init() throws { try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true) }
+        func app(_ n: String = "app") async -> (Keep, Chats) {
+            let s = f.appending(path: n), k = Keep(support: s, account: f.lastPathComponent)
+            let c = Chats(documents: s, support: s, keep: k) { Issue.record("\($0)") }
+            await c.load()
+            return (k, c)
+        }
+        func files(_ u: URL) -> [String] { ((try? FileManager.default.subpathsOfDirectory(atPath: u.path(percentEncoded: false))) ?? []).sorted() }
+        func say(_ t: String, _ c: Chats) async throws -> Chat {
+            let x = Chat()
+            #expect(c.send(Outgoing(text: t), to: x))
+            for _ in 0 ..< 200 where x.busy { try await Task.sleep(for: .milliseconds(25)) }
+            return x
+        }
+        isolated deinit { try? FileManager.default.removeItem(at: f) }
+    }
+
+    @Test func isThereAgainAfterEveryStart() async throws {
+        let w = try World(), (k, _) = await w.app()
+        try k.open(w.outside)
+        #expect(k.chosen && k.root?.lastPathComponent == Keep.name && k.newName != Keep.name)
+        for _ in 0 ..< 3 {
+            let (k2, _) = await w.app()
+            #expect(k2.root != nil && k2.lost == nil && !k2.remembered && !k2.behind)
+            #expect(k2.place?.lastPathComponent == Keep.name)
+        }
+        await k.settle()
+        #expect(await k.stop())
+    }
+
+    /// One refusal at the start is not the end, and what happened meanwhile is not forgotten.
+    @Test func comesBackByItself() async throws {
+        let w = try World(), fm = FileManager.default, bin = w.f.appending(path: ".Trash", directoryHint: .isDirectory)
+        try fm.createDirectory(at: bin, withIntermediateDirectories: true)
+        let (k, c) = await w.app()
+        c.put(Provider(id: "p", name: "P", address: "http://127.0.0.1:9/v1", models: ["m"]))
+        try k.open(w.outside)
+        _ = await c.bringTogether()
+        let old = try await w.say("Old", c), stays = try await w.say("Stays", c)
+        await k.settle()
+        #expect(w.files(w.folder).contains("Chats/\(old.id)/chat.json"))
+        try fm.moveItem(at: w.folder, to: bin.appending(path: Keep.name))
+
+        let (k2, c2) = await w.app()
+        #expect(k2.root == nil && k2.chosen && k2.lost == nil && !k2.remembered, "it is still being looked for")
+        #expect(await k2.find(patience: [0.01, 0.01]) == false)
+        #expect(k2.lost == "It was deleted in the Files app.")
+        c2.delete(try #require(c2.all.first { $0.id == old.id }))
+        let new = try await w.say("New", c2)
+        #expect(k2.behind)
+        // The app is closed once more before the folder is back.
+        let (k3, c3) = await w.app()
+        #expect(k3.behind && k3.root == nil)
+        try fm.moveItem(at: bin.appending(path: Keep.name), to: w.folder)
+        #expect(await k3.find(patience: [0.01]))
+        #expect(k3.lost == nil && k3.root != nil)
+        c3.folderIsBack()
+        await k3.settle()
+        let there = w.files(w.folder)
+        #expect(there.contains("Chats/\(new.id)/chat.json") && there.contains("Chats/\(stays.id)/chat.json") && !there.contains("Chats/\(old.id)/chat.json"))
+        #expect(!k3.behind)
+        #expect(await k3.stop())
+    }
+
+    /// Lost for good, it is opened by hand; and one that was made inside of it by mistake is taken in.
+    @Test func openedAgainByHand() async throws {
+        let w = try World(), fm = FileManager.default
+        let (k, c) = await w.app()
+        c.put(Provider(id: "p", name: "P", address: "http://127.0.0.1:9/v1", models: ["m"]))
+        try k.open(w.outside)
+        _ = await c.bringTogether()
+        let one = try await w.say("One", c)
+        try fm.createDirectory(at: w.folder.appending(path: "Models"), withIntermediateDirectories: true)
+        try Data("large".utf8).write(to: w.folder.appending(path: "Models/a.gguf"))
+        await k.settle()
+        // Made inside, and used for a while.
+        let inside = w.folder.appending(path: Keep.name, directoryHint: .isDirectory)
+        #expect(Keep.around(inside)?.lastPathComponent == Keep.name && Keep.around(w.folder) == nil)
+        try fm.createDirectory(at: inside, withIntermediateDirectories: true)
+        try k.open(inside)
+        _ = await c.bringTogether()
+        #expect(k.root?.path == inside.path)
+        let two = try await w.say("Two", c)
+        try fm.createDirectory(at: inside.appending(path: "Models"), withIntermediateDirectories: true)
+        try Data("other".utf8).write(to: inside.appending(path: "Models/b.gguf"))
+        await k.settle()
+        // Back to the right one.
+        try Data("nothing".utf8).write(to: w.f.appending(path: "app/keep.bookmark"))
+        let (k2, c2) = await w.app()
+        #expect(await k2.find(patience: [0]) == false && k2.lost?.isEmpty == false)
+        try k2.open(w.folder)
+        _ = await c2.bringTogether()
+        await k2.settle()
+        let there = w.files(w.folder)
+        #expect(!fm.fileExists(atPath: inside.path(percentEncoded: false)), "\(there)")
+        for f in ["Chats/\(one.id)/chat.json", "Chats/\(two.id)/chat.json", "Models/a.gguf", "Models/b.gguf", "services.sealed"] { #expect(there.contains(f), "\(f)") }
+        // Another place: everything goes there, nothing stays.
+        let other = w.f.appending(path: "other", directoryHint: .isDirectory)
+        try fm.createDirectory(at: other, withIntermediateDirectories: true)
+        try k2.open(other)
+        await k2.settle()
+        #expect(!fm.fileExists(atPath: w.folder.path(percentEncoded: false)) && w.files(other).contains("\(Keep.name)/Models/b.gguf"))
+        // Turned off while it cannot be reached: the app forgets it, and says that it is still there.
+        try Data("nothing".utf8).write(to: w.f.appending(path: "app/keep.bookmark"))
+        let (k4, _) = await w.app()
+        #expect(await k4.stop() == false)
+        #expect(!k4.chosen && !k4.remembered && k4.newName == Keep.name)
     }
 }
 

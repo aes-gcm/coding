@@ -254,7 +254,7 @@ import UIKit
     }
 
     private func keepCopy(_ c: Chat, _ d: Data) {
-        guard keep.root != nil else { return }
+        guard keep.chosen else { return }
         keep.write("Chats/\(c.id)/chat.json", d)
         for p in c.messages.flatMap({ $0.photos + $0.steps.compactMap(\.picture) }) { keep.copy(photo(p, in: c), to: "Chats/\(c.id)/\(p)") }
     }
@@ -263,6 +263,7 @@ import UIKit
     /// everything that is here goes there. Says what came.
     func bringTogether() async -> (chats: Int, services: Int) {
         guard let root = keep.root else { return (0, 0) }
+        await keep.settle()
         let had = (all.count, providers.count)
         if let d = keep.unseal("services"), let s = try? JSONDecoder().decode(Settings.self, from: d) {
             if providers.isEmpty, tools.settings == .init() {
@@ -281,10 +282,20 @@ import UIKit
             }
         }.value
         await take(from: folder)
-        saveSettings()
-        for c in all { if let d = try? JSONEncoder().encode(c.kept) { keepCopy(c, d) } }
+        copyAll()
         local.keep(in: keep.models)
         return (all.count - had.0, providers.count - had.1)
+    }
+
+    private func copyAll() {
+        saveSettings()
+        for c in all { if let d = try? JSONEncoder().encode(c.kept) { keepCopy(c, d) } }
+    }
+
+    /// iOS gives the folder again that this app has used before. What is in the app is newer than what is there.
+    func folderIsBack() {
+        keep.catchUp(copyAll)
+        local.keep(in: keep.models, known: true)
     }
 
     /// The app is left: iOS may end it before an answer is done. What is there of it stays.

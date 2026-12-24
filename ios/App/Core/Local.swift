@@ -145,9 +145,12 @@ nonisolated struct LocalPainter: Equatable, Identifiable, Sendable {
 
     /// Into the folder that stays when the app is deleted. On the same disk this takes no time, however large it is.
     private func moveOut(_ m: LocalModel) {
-        guard let kept else { return }
+        guard let kept, FileManager.default.fileExists(atPath: file(m, "gguf").path(percentEncoded: false)) else { return }
+        let to = Self.file(m.id, "gguf", in: kept)
         try? FileManager.default.createDirectory(at: kept, withIntermediateDirectories: true)
-        try? FileManager.default.moveItem(at: file(m, "gguf"), to: Self.file(m.id, "gguf", in: kept))
+        // Downloaded again while the folder could not be reached: one of them is enough.
+        try? FileManager.default.removeItem(at: to)
+        try? FileManager.default.moveItem(at: file(m, "gguf"), to: to)
     }
 
     /// Not kept any more: the models come back into the app.
@@ -163,19 +166,26 @@ nonisolated struct LocalPainter: Equatable, Identifiable, Sendable {
         for m in all where state(m) == .ready && !FileManager.default.fileExists(atPath: file(m, "gguf").path(percentEncoded: false)) { states[m.id] = State.none }
     }
 
-    /// The user has chosen such a folder, What is in it already is looked at before it is used.
-    func keep(in new: URL?) {
+    /// The user has chosen such a folder. What is in it already is looked at before it is used, unless it is `known`: the
+    /// folder that was used until now, and that iOS did not give for a while.
+    func keep(in new: URL?, known: Bool = false) {
         kept = new
         for m in all {
-            if state(m) == .ready { moveOut(m) } else if let new, [.none].contains(state(m)) || { if case .paused = state(m) { true } else { false } }() {
-                let f = Self.file(m.id, "gguf", in: new)
-                guard ((try? f.resourceValues(forKeys: [.fileSizeKey]))?.fileSize).map(Int64.init) == m.bytes else { continue }
-                states[m.id] = .checking
-                Task {
-                    let right = await Self.sum(of: f) == m.sha256
-                    states[m.id] = right ? .ready : State.none
-                    if right { for end in ["part", "have"] { try? FileManager.default.removeItem(at: file(m, end)) } }
-                }
+            if state(m) == .ready {
+                moveOut(m)
+                if !FileManager.default.fileExists(atPath: whole(m).path(percentEncoded: false)) { states[m.id] = State.none }
+            }
+            guard let new, ![.ready, .checking].contains(state(m)) else { continue }
+            let f = Self.file(m.id, "gguf", in: new)
+            guard ((try? f.resourceValues(forKeys: [.fileSizeKey]))?.fileSize).map(Int64.init) == m.bytes else { continue }
+            // Nothing has to be downloaded that is there.
+            drop(m)
+            states[m.id] = .checking
+            Task {
+                var right = known
+                if !right { right = await Self.sum(of: f) == m.sha256 }
+                if right { for end in ["part", "have"] { try? FileManager.default.removeItem(at: file(m, end)) } }
+                states[m.id] = right ? .ready : have(m).isEmpty ? State.none : .paused(Int64(have(m).count) * piece)
             }
         }
     }

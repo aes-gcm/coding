@@ -35,8 +35,8 @@ Siri and the Action button can start a chat or a session, and other apps can han
 
 When the app is deleted, iOS deletes everything in it. Who signs it anew from time to time can turn on Settings, Keep my data:
 chats, services, computers and models are then also in a folder of the user's own ("coding data", in On My iPhone), which stays.
-After the next installation that folder is opened once, and everything is back. It is off unless the user turns it on;
-turned off again, the folder is deleted.
+After the next installation that folder is opened once, and everything is back. The same button ("Open the folder") is there
+whenever the app has lost it. It is off unless the user turns it on; turned off again, the folder is deleted.
 
 It is not in the App Store. It does not get notifications: those can be sent only by the owner of the certificate it is
 signed with. The web app has them.

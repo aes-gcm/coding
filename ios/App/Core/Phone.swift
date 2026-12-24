@@ -116,6 +116,9 @@ enum Route: Hashable {
         // Like other apps of its kind, it opens with a chat to begin. What was open before is one step back.
         chats.local.start()
         await chats.load()
+        let late = keep.root != nil && keep.behind
+        if late { chats.folderIsBack() }
+        Task { await findFolder() }
         if half == .chat, wanted == nil, path.isEmpty, !chats.sources.isEmpty { path = [.chat(Chat())] }
         while vault == nil {
             do { vault = try Vault(folder: Self.testFolder) } catch {
@@ -125,8 +128,8 @@ enum Route: Hashable {
         }
         vault!.saved = { [keep] in keep.seal("computers", $0) }
         takeHosts()
+        if late { keepHosts() }
         loaded = true
-        if keep.lost { say("The folder \(Keep.name) is gone. Choose one again: Settings, Keep my data.") }
         network.pathUpdateHandler = { [weak self] p in
             guard p.status == .satisfied else { return }
             Task { @MainActor in self?.wake() }
@@ -160,18 +163,30 @@ enum Route: Hashable {
             if let vault {
                 if let d = keep.unseal("computers") { try? vault.restore(d) }
                 takeHosts()
-                keep.seal("computers", vault.all)
+                keepHosts()
             }
             let n = [(came.chats, "chat"), (came.services, "service"), (hosts.count - had, "computer")].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)\($0.0 == 1 ? "" : "s")" }
             say(n.isEmpty ? "Everything is kept there from now on" : "Back again: \(n.joined(separator: ", "))")
         }
     }
 
+    private func keepHosts() { if let vault, keep.root != nil { keep.seal("computers", vault.all) } }
+
+    /// The folder was not there when it was needed. Mostly it comes by itself, and nobody has to know.
+    private func findFolder() async {
+        guard keep.chosen, keep.root == nil else { return }
+        let told = keep.lost != nil
+        if await keep.find() {
+            chats.folderIsBack()
+            keepHosts()
+            if told { say("The folder \"\(Keep.name)\" is back") }
+        } else if keep.lost != nil, !told, path.last != .keep { say("The folder \"\(Keep.name)\" cannot be opened. Open it again: Settings, Keep my data.") }
+    }
+
     /// From now on everything goes with the app when it is deleted.
     func stopKeeping() async {
         chats.local.leave()
-        await keep.stop()
-        say("Off. The folder is deleted, and everything is only in the app.")
+        say(await keep.stop() ? "Off. The folder is deleted, and everything is only in the app." : "Off. If the folder \"\(Keep.name)\" is still there, delete it in the Files app.")
     }
 
     /// Tests keep their things to themselves.
@@ -206,6 +221,7 @@ enum Route: Hashable {
         visible = true
         let left = lockIfLeft()
         chats.saveRest()
+        Task { await findFolder() }
         if !left { wake() }
         if half == .code { Task { await unlock(auto: true) } }
         tellActive()

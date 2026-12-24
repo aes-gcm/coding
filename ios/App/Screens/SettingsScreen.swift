@@ -24,7 +24,7 @@ struct SettingsScreen: View {
                 ForEach(phone.hosts) { h in NavigationLink(value: Route.computer(h.id)) { row(h.name, "desktopcomputer", h.status.text) } }
                 NavigationLink(value: Route.link) { row("Add a computer", "plus", "") }
             }
-            SwiftUI.Section { NavigationLink(value: Route.keep) { row("Keep my data", "externaldrive", phone.keep.root != nil ? "On" : "Off") } } footer: { Text(phone.keep.root == nil ? "Off: when you delete the app, everything in it is deleted too." : "On: your data stays on this iPhone when you delete the app.") }
+            SwiftUI.Section { NavigationLink(value: Route.keep) { row("Keep my data", "externaldrive", phone.keep.root != nil ? "On" : phone.keep.chosen ? "Folder not found" : "Off") } } footer: { Text(phone.keep.chosen && phone.keep.root == nil ? "The folder \"\(Keep.name)\" cannot be opened. Tap to open it again." : phone.keep.root == nil ? "Off: when you delete the app, everything in it is deleted too." : "On: your data stays on this iPhone when you delete the app.") }
             if !phone.fresh {
                 SwiftUI.Section {
                     Button("Lock the computers now") {
@@ -184,6 +184,9 @@ struct LocalScreen: View {
     var body: some View {
         let local = phone.chats.local
         Form {
+            if phone.keep.chosen, phone.keep.root == nil {
+                SwiftUI.Section { NavigationLink(value: Route.keep) { Text("Your models are in the folder \"\(Keep.name)\", which cannot be opened right now. Tap to open it again.").fixedSize(horizontal: false, vertical: true) } }
+            }
             ForEach(local.talkers) { m in
                 card(m.name, m.about, m.bytes, local.state(m), begun: local.begun(m)) { local.fetch(m) } pause: { local.pause(m) } delete: { local.delete(m) } use: {
                     if let p = phone.chats.provider(Provider.phone) { phone.chats.choose(p, m.name, for: nil) }
