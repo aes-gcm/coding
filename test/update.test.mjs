@@ -3,7 +3,7 @@ import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -116,6 +116,16 @@ describe('installing', () => {
     assert.deepEqual(installation(join(root, 'versions/0.2.0/dist/coding.js')), { root, version: '0.2.0' });
     assert.equal(installation(join(root, 'dist/coding.js')), null);
     assert.equal(installation(), null, 'this is a clone');
+  });
+
+  test('a package.json in the home folder does not make Node.js warn at every start', async () => {
+    const home = temp('home');
+    writeFileSync(join(home, 'package.json'), '{"name":"mine"}');
+    const root = join(home, 'share', 'coding');
+    publish('0.1.0');
+    await install(root, await latest(source), source);
+    const r = spawnSync(process.execPath, [launcherOf(root), '--version'], { encoding: 'utf8' });
+    assert.deepEqual([r.stdout.trim(), r.stderr], ['0.1.0', '']);
   });
 
   test('a damaged download, or a version that does not start, changes nothing', async () => {

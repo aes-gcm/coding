@@ -3,7 +3,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createECDH, createHash, createPublicKey, generateKeyPairSync, sign, verify } from 'node:crypto';
 import { homedir, tmpdir } from 'node:os';
 import { join, parse } from 'node:path';
@@ -761,6 +761,43 @@ describe('what a removed or locked device might still try', () => {
     const p = await new Phone('Odd').pair();
     await assert.rejects(p.req('open', { cwd: odd }), /control characters/);
     await p.req('revoke', { id: idOf(p) });
+  });
+});
+
+describe('a computer without a screen', { skip: WIN && 'Unix only' }, () => {
+  test('a session opens in tmux, outside of the background process, and says so when there is no tmux', async () => {
+    const w = await import('../build-test/agent/windows.js');
+    assert.equal(w.noScreen({}, 'linux'), true);
+    assert.equal(w.noScreen({ DISPLAY: ':0' }, 'linux'), false);
+    assert.equal(w.noScreen({ WAYLAND_DISPLAY: 'wayland-0' }, 'linux'), false);
+    assert.equal(w.noScreen({}, 'darwin'), false);
+    const bin = mkdtempSync(join(tmpdir(), 'coding-tmux-')), told = join(bin, 'told');
+    const script = (name, body) => writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    // An xterm is installed on many servers too; it would end at once.
+    script('xterm', `echo xterm >> '${told}'`);
+    script('which', `[ -x '${bin}'/"$1" ]`);
+    const old = { platform: process.platform, env: { ...process.env } };
+    Object.defineProperty(process, 'platform', { value: 'linux' });
+    for (const k of ['DISPLAY', 'WAYLAND_DISPLAY', 'TMUX', 'TERM_PROGRAM', 'KITTY_WINDOW_ID']) delete process.env[k];
+    process.env.PATH = `${bin}:/bin`;
+    try {
+      const open = () => w.openSessionWindow({ argv: ['env', 'A=1', 'coding', '--name', "it's: me"], env: { A: '1' } }, "it's: v1.2", '/tmp', 'auto');
+      const none = open();
+      assert.equal(none.ok, false);
+      assert.match(none.how, /no screen, and tmux is not installed/);
+      script('tmux', `for a in "$@"; do echo "[$a]" >> '${told}'; done`);
+      assert.deepEqual(open(), { ok: true, how: 'tmux session' });
+      const plain = readFileSync(told, 'utf8');
+      assert.match(plain, /^\[new-session\]\n\[-d\]\n\[-s\]\n\[it's-v1-2-[0-9a-f]{4}\]\n/);
+      assert.ok(plain.includes(`[-c]\n[/tmp]\n['env' 'A=1' 'coding' '--name' 'it'\\''s: me']\n`), plain);
+      script('systemd-run', `echo "scope $*" > '${told}'`);
+      assert.equal(open().ok, true);
+      assert.match(readFileSync(told, 'utf8'), /^scope --user --scope --quiet --collect tmux new-session -d /);
+    } finally {
+      Object.defineProperty(process, 'platform', { value: old.platform });
+      process.env = old.env;
+      rmSync(bin, { recursive: true, force: true });
+    }
   });
 });
 

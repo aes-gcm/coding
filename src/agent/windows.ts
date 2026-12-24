@@ -1,6 +1,7 @@
 // Opens a separate terminal window (or tmux pane) running `coding watch <run>` for a sub-agent.
 import { installation, launcherOf } from '../update/installed.js';
 import { spawn, execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { basename, dirname, join } from 'node:path';
 import { existsSync } from 'node:fs';
@@ -42,6 +43,26 @@ function has(cmd: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** Linux without a desktop, such as a server: no window can be opened there. */
+export const noScreen = (env: NodeJS.ProcessEnv = process.env, platform: string = process.platform): boolean => platform === 'linux' && !env.DISPLAY && !env.WAYLAND_DISPLAY;
+
+/**
+ * A tmux session of its own, for a computer without a screen: `tmux attach` shows it. The first one starts tmux itself,
+ * which would end together with the background process of remote control if systemd counted it as a part of that.
+ */
+function tmuxSession(cwd: string, title: string, shellCmd: string, env?: NodeJS.ProcessEnv): boolean {
+  // tmux reads "." and ":" in a name as parts of an address; two sessions cannot share a name.
+  const name = `${title.replace(/[.:#\s]+/g, '-').slice(0, 40) || 'coding'}-${randomBytes(2).toString('hex')}`;
+  const start = ['tmux', 'new-session', '-d', '-s', name, '-x', '200', '-y', '50', '-c', cwd, shellCmd];
+  for (const argv of [['systemd-run', '--user', '--scope', '--quiet', '--collect', ...start], start]) {
+    try {
+      execFileSync(argv[0]!, argv.slice(1), { stdio: 'ignore', env: env ?? process.env, timeout: 10_000 });
+      return true;
+    } catch { /* no systemd here: without it */ }
+  }
+  return false;
 }
 
 function detach(cmd: string, args: string[], env?: NodeJS.ProcessEnv, win?: { cwd: string; verbatim: boolean }): boolean {
@@ -300,6 +321,10 @@ end tell`);
     // cmd's start opens a console window; the line goes to cmd as it is, every argument quoted and escaped for it.
     const line = ['start', ...[title || 'coding', ...argv].map((a) => cmdQuote(a))].join(' ');
     return { ok: detach(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${line}"`], env, { cwd, verbatim: true }), how: 'console window' };
+  }
+  if (noScreen()) {
+    if (!has('tmux')) return { ok: false, how: `this computer has no screen, and tmux is not installed; run: ${manual}` };
+    return { ok: tmuxSession(cwd, title, shellCmd, env), how: 'tmux session' };
   }
   for (const [bin, args] of [
     ['x-terminal-emulator', ['-e', ...argv]],

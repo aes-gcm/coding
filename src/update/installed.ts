@@ -50,6 +50,7 @@ if (!/^[\\d.]+$/.test(version) || !existsSync(start(version))) {
 }
 await import(pathToFileURL(start(version)).href);
 `;
+const MODULE = '{ "type": "module" }\n';
 export const launcherOf = (root: string): string => join(root, 'bin', 'coding.js');
 
 /** The version that starts next. */
@@ -111,6 +112,9 @@ export async function install(root: string, r: Release, s: Source = {}): Promise
       rmSync(made, { recursive: true, force: true });
     }
   }
+  // Without it Node looks further up, and a package.json in the home folder makes it warn at every start.
+  const kind = join(root, 'package.json');
+  if (read(kind) !== MODULE) atomicWrite(kind, MODULE);
   if (read(launcherOf(root)) !== LAUNCHER) atomicWrite(launcherOf(root), LAUNCHER, 0o755);
   atomicWrite(join(root, 'current'), `${r.version}\n`);
   tidy(root, r.version);

@@ -1,8 +1,8 @@
 # Remote control
 
 Use the coding sessions of a computer from a phone: see them live, answer the agent, start new ones in real terminal
-windows. Works on macOS and Windows 11 (tested) and Linux (written, not tried on a real machine). What is different on
-Windows, and what was not tried there: [On Windows](#on-windows).
+windows. Works on macOS and Windows 11 (tested) and on Linux (tried on an Ubuntu server without a screen, not on a
+desktop). What is different on Windows, and what was not tried there: [On Windows](#on-windows).
 
 ## How it works
 
@@ -17,7 +17,8 @@ page on the phone  ⇄  relay (Cloudflare Worker)  ⇄  coding remote run  ⇄  
   (`src/agent/asks.ts`); the first answer wins.
 - **The background process** (`coding remote run`, `src/remote/host.ts`) runs in the user's login session. It connects
   out to the relay, follows the sessions (`hub.ts`), and opens windows with the same code as `coding spawn`
-  (`actions.ts`, `src/agent/windows.ts`).
+  (`actions.ts`, `src/agent/windows.ts`). On Linux without a screen, such as a server, a session opens in tmux, in a
+  systemd scope of its own so that it outlives the background process: `tmux ls` lists them, `tmux attach -t <name>` shows one.
 - **The relay** (`relay/`) serves the page and passes encrypted frames. It answers only under a secret path and to
   listed addresses; everyone else gets an empty 404.
 - **The iPhone app** (`ios/`) speaks the same protocol in place of the page: [The iPhone app](IPHONE.md).
