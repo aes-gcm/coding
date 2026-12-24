@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { Session } from '../build-test/agent/session.js';
+import { loadConfig } from '../build-test/config/config.js';
 import { ControlClient } from '../build-test/control/client.js';
 import { applyMessage, prepend } from '../build-test/control/mirror.js';
 import { newEndpoint, readEndpoint, removeEndpoint, saveEndpoint, sweepEndpoints } from '../build-test/control/endpoint.js';
@@ -346,7 +347,17 @@ describe('settings', () => {
     await a.req('rename', { title: 'Мой чат' });
     await until(() => b.m.state.model.ref === 'G/n' && b.m.state.mode === 'ask' && b.m.state.title === 'Мой чат', 2000, 'the change');
     assert.equal(s.meta.title, 'Мой чат');
+    // Chosen from the phone too, it is what the next session starts with.
+    const next = () => { const c = loadConfig(process.env.CODING_HOME).config; return [c.model, c.effort]; };
+    assert.equal(next()[0], 'G/n');
     await a.req('model', { ref: 'G/m' });
+    assert.equal(next()[0], 'G/m');
+    if (a.m.state.efforts.length) {
+      const was = a.m.state.effort, other = a.m.state.efforts.find((e) => e !== was);
+      assert.equal((await a.req('effort', { effort: other })).effort, other);
+      assert.deepEqual(next(), ['G/m', other]);
+      await a.req('effort', { effort: was });
+    }
     await same(b, s.live.id);
     a.api.close();
     b.api.close();

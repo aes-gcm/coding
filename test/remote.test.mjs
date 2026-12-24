@@ -539,7 +539,18 @@ describe('at work', () => {
     const f = await p.req('folders');
     assert.deepEqual([f.home, f.recent[0]], [homedir(), dir]);
     assert.deepEqual(await p.req('browse', { path: dir }), { path: dir, parent: join(dir, '..'), folders: ['sub'] });
-    assert.deepEqual((await p.req('models')).models.map((x) => x.name), ['One', 'Two']);
+    const { models, current, effort } = await p.req('models');
+    assert.deepEqual([models.map((x) => x.name), typeof effort], [['One', 'Two'], 'string']);
+    // What a session was opened with last is offered for the next one, and an unknown one changes nothing.
+    const other = models.find((x) => x.ref !== current).ref;
+    const made = await p.req('open', { cwd: dir, model: other });
+    assert.equal((await p.req('models')).current, other);
+    await assert.rejects(p.req('open', { cwd: dir, model: 'G/none' }), /Unknown model/);
+    assert.equal((await p.req('models')).current, other);
+    await p.req('watch', { sid: made.sid });
+    await p.s(made.sid, 'model', { ref: current });
+    assert.equal((await p.req('models')).current, current);
+    await (await sessions.at(-1)).close();
     const root = parse(dir).root;
     const top = await p.req('browse', { path: root });
     assert.deepEqual([top.path, top.parent, Array.isArray(top.drives)], [root, undefined, WIN]);

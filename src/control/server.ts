@@ -5,7 +5,7 @@ import { createServer, type Server, type Socket } from 'node:net';
 import { chmodSync } from 'node:fs';
 import { timingSafeEqual } from 'node:crypto';
 import type { Session, SessionEvent } from '../agent/session.js';
-import { PERMISSION_MODES, type PermissionMode } from '../config/config.js';
+import { PERMISSION_MODES, rememberChoice, type PermissionMode } from '../config/config.js';
 import { effortChoices, listModelRefs, modelTitle, resolveModel } from '../config/models.js';
 import { EFFORTS, type Effort, type ImagePart } from '../core/types.js';
 import { newId } from '../util/fsx.js';
@@ -285,12 +285,15 @@ export class ControlServer {
       return null;
     },
     model: (p) => {
-      this.s.setModel(str(p, 'ref', 500), p.effort === undefined ? undefined : this.effortOf(p));
+      const m = this.s.setModel(str(p, 'ref', 500), p.effort === undefined ? undefined : this.effortOf(p));
+      rememberChoice({ model: m.ref, ...(p.effort === undefined ? {} : { effort: this.s.effort }) });
       return null;
     },
     effort: (p) => {
       if (!effortChoices(this.s.model).length) throw new RequestError(`${this.s.model.name} has no effort setting.`);
-      return { effort: this.s.setEffort(this.effortOf(p)) };
+      const effort = this.s.setEffort(this.effortOf(p));
+      rememberChoice({ effort });
+      return { effort };
     },
     rename: (p) => {
       this.s.rename(str(p, 'title', 200));

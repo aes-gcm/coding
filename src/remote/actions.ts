@@ -5,7 +5,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { loadConfig } from '../config/config.js';
+import { loadConfig, rememberChoice } from '../config/config.js';
 import { listModelRefs, resolveModel } from '../config/models.js';
 import { paths } from '../config/paths.js';
 import { ChatStore, deleteChat, listChats, replay } from '../store/chats.js';
@@ -124,7 +124,7 @@ export class Actions {
   models(): HostRequests['models']['r'] {
     // The user's own settings only. (In the home folder, ~/.coding would be read as a project's as well.)
     const cfg = loadConfig(paths.home).config;
-    return { models: listModelRefs(cfg).map((r) => ({ ref: r.ref, group: r.group, name: resolveModel(cfg, r.ref)?.name ?? r.key })), ...(cfg.model ? { current: cfg.model } : {}) };
+    return { models: listModelRefs(cfg).map((r) => ({ ref: r.ref, group: r.group, name: resolveModel(cfg, r.ref)?.name ?? r.key })), ...(cfg.model ? { current: cfg.model } : {}), effort: cfg.effort };
   }
 
   /** Opens a window and returns its session; the first message is sent once it is up. */
@@ -140,6 +140,7 @@ export class Actions {
     } else cwd = folder(p.cwd ?? homedir());
     const config = loadConfig(cwd).config;
     if (p.model !== undefined && !resolveModel(config, String(p.model))) throw new Error(`Unknown model "${p.model}".`);
+    if (p.model !== undefined) rememberChoice({ model: String(p.model) });
     const name = typeof p.name === 'string' ? p.name.trim().slice(0, 100) : '';
     const token = randomBytes(6).toString('hex');
     const cmd = sessionArgv({ spawn: token, ...(chat ? { resume: chat } : {}), ...(name ? { name } : {}), ...(p.model ? { model: String(p.model) } : {}) });

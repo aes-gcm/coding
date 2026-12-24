@@ -309,6 +309,13 @@ export function saveGlobal(patch: Record<string, unknown>): Record<string, unkno
   return next;
 }
 
+/** What the user chose last is what the next session starts with, wherever it was chosen: here, or on a phone. */
+export function rememberChoice(c: { model?: string; effort?: Effort }): void {
+  try {
+    saveGlobal(c);
+  } catch { /* it holds for this session all the same */ }
+}
+
 /** Replace a whole top-level key in the global config (used where merge semantics are wrong, e.g. deletions). */
 export function setGlobalKey(key: string, value: unknown): Record<string, unknown> {
   const cur = readJson<Record<string, unknown>>(paths.config, {});

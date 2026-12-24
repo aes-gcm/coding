@@ -7,7 +7,7 @@ import { modeBadge, modeHelp, tilde } from './app.js';
 import { theme, dim, bold, pad, truncate, wrapText, formatTokens, formatCost, formatDuration, relativeTime, isThemeName, width as strWidth } from './ansi.js';
 import { SYM, KEYS } from './symbols.js';
 import { effortChoices, hasPrice, modelTitle, providerLabel } from '../config/models.js';
-import { saveGlobal, PERMISSION_MODES, type PermissionMode } from '../config/config.js';
+import { rememberChoice, PERMISSION_MODES, type PermissionMode } from '../config/config.js';
 import { EFFORTS, type Effort } from '../core/types.js';
 import { gitRoot } from '../agent/context.js';
 import { copyText } from './clipboard.js';
@@ -103,6 +103,7 @@ export function builtinCommands(): Command[] {
         const s = need(app);
         if (args.trim()) {
           const m = s.setModel(args.trim());
+          rememberChoice({ model: m.ref });
           app.notice(`Model: ${modelTitle(m)}${effortChoices(m).length ? ` · effort ${s.effort}` : ''}`, 'success');
           return;
         }
@@ -120,7 +121,7 @@ export function builtinCommands(): Command[] {
           if (!effortChoices(s.model).length) throw new Error(`${s.model.name} has no effort setting.`);
           if (!EFFORTS.includes(a) && a !== 'minimal') throw new Error(`Effort must be one of: ${effortChoices(s.model).join(', ')}`);
           const e = s.setEffort(a);
-          if (args.includes('--default')) saveGlobal({ effort: e });
+          rememberChoice({ effort: e });
           app.notice(`Effort: ${e}${e !== a ? ` (closest level ${s.model.name} supports)` : ''}`, 'success');
           return;
         }

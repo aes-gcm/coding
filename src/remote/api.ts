@@ -107,7 +107,7 @@ export interface HostRequests {
   voiceAudio: { p: { id: number; pcm: string }; r: null };
   voiceStop: { p: { id: number }; r: { text: string } };
   voiceCancel: { p: { id: number }; r: null };
-  models: { p: Record<string, never>; r: { models: Array<{ ref: string; group: string; name: string }>; current?: string } };
+  models: { p: Record<string, never>; r: { models: Array<{ ref: string; group: string; name: string }>; current?: string; /** What a new session starts with, as `current`. */ effort?: string } };
   devices: { p: Record<string, never>; r: DeviceInfo[] };
   revoke: { p: { id: string }; r: null };
   /** A link for one more device. */

@@ -76,7 +76,7 @@ export function NewSession() {
   const ref = model || (h.models?.current ?? h.models?.models[0]?.ref ?? '');
   const start = async (m: Message) => {
     setOpening(m);
-    const ok = await open(h, { cwd: folder, text: m.text, images: m.images, ...(model && model !== h.models?.current ? { model } : {}), ...(name.trim() ? { name: name.trim() } : {}) });
+    const ok = await open(h, { cwd: folder, text: m.text, images: m.images, ...(model ? { model } : {}), ...(name.trim() ? { name: name.trim() } : {}) });
     if (!ok) setOpening(null);
     return ok;
   };

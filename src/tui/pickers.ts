@@ -8,7 +8,7 @@ import { SelectList, TextPrompt, ChoicePrompt, type SelectItem, type SelectOptio
 import { theme, dim, bold, formatTokens, formatDuration, relativeTime, truncate, setTheme, THEMES, type ThemeName } from './ansi.js';
 import { SYM, KEYS } from './symbols.js';
 import { listModelRefs, resolveModel, effortChoices, modelTitle, providerLabel, formatPrice, type ResolvedModel } from '../config/models.js';
-import { saveGlobal, setGlobalKey, loadConfig, holdToTalk, isSecretRef, resolveSecret, maskSecret, SEARCH_KEY_PROVIDERS, type SearchKeyProvider, type Config, type PermissionMode, type McpServerConfig } from '../config/config.js';
+import { rememberChoice, saveGlobal, setGlobalKey, loadConfig, holdToTalk, isSecretRef, resolveSecret, maskSecret, SEARCH_KEY_PROVIDERS, type SearchKeyProvider, type Config, type PermissionMode, type McpServerConfig } from '../config/config.js';
 import type { Effort } from '../core/types.js';
 import { listChats, deleteChat, ChatStore } from '../store/chats.js';
 import { readHistory } from '../store/history.js';
@@ -297,7 +297,7 @@ function pickModelInGroup(app: App, group: string, back: boolean): void {
       const e = nearestEffort(m, effort);
       try {
         const rm = s.setModel(m.ref, e);
-        saveGlobal({ model: rm.ref, effort: s.effort });
+        rememberChoice({ model: rm.ref, effort: s.effort });
         app.notice(`Model: ${modelTitle(rm)}${effortChoices(rm).length ? ` · effort ${s.effort}` : ''}`, 'success');
       } catch (err) {
         app.notice((err as Error).message, 'error');
@@ -369,7 +369,7 @@ export function pickEffort(app: App): void {
     onSelect: (it) => {
       app.closeModal(list);
       const e = s.setEffort(it.value);
-      saveGlobal({ effort: e });
+      rememberChoice({ effort: e });
       app.notice(`Effort: ${e}`, 'success');
     },
     onCancel: () => app.closeModal(list),
