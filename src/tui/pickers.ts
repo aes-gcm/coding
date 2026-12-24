@@ -1205,6 +1205,15 @@ export async function voiceCommand(app: App, args: string): Promise<void> {
       description: 'auto-detect, or an ISO code (en, ru, de…) for better accuracy',
       cycle: (d) => save(app, { voice: { language: cycleOf(['auto', 'en', 'ru', 'uk', 'de', 'es', 'fr', 'zh', 'ja'], v().language ?? 'auto', d) } }),
     },
+    {
+      label: 'Words to know',
+      value: () => (v().terms?.length ? oneLine(v().terms!.join(', '), 40) : 'the usual ones'),
+      description: 'names it should write right, besides those programmers use anyway',
+      edit: async () => {
+        const t = await promptText(app, { title: 'Words to know', message: 'Names of projects, products, people; separated by commas', initial: (v().terms ?? []).join(', ') });
+        if (t !== null) save(app, { voice: { terms: t.split(',').map((x) => x.trim()).filter(Boolean) } });
+      },
+    },
     process.platform === 'win32'
       ? {
           // Only Space can be held, and only another key can be pressed to start: switching one switches the other.

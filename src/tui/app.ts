@@ -29,6 +29,7 @@ import { liveViewer, type RunMeta } from '../store/runs.js';
 import { builtinCommands, findCommand, runCommand, type Command } from './commands.js';
 import { McpManager } from '../mcp/manager.js';
 import { startVoice, prewarmVoice, type VoiceSession } from '../voice/index.js';
+import { voiceTerms } from '../voice/terms.js';
 import { paths } from '../config/paths.js';
 import { buildUserMessage } from '../agent/input.js';
 import { userShell } from '../tools/bash.js';
@@ -1393,7 +1394,7 @@ export class App {
   private startVoice(hold: boolean): void {
     const v = this.config.voice;
     try {
-      const vs = startVoice(v);
+      const vs = startVoice({ ...v, terms: voiceTerms(this.config) });
       this.voice.session = vs;
       this.voice.text = '';
       this.voice.state = 'starting';

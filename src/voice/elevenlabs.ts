@@ -4,10 +4,11 @@
 import { Blob } from 'node:buffer';
 import { FormData, WebSocket } from 'undici';
 import { getDispatcher, getGlobalProxy, netFetch } from '../net/http.js';
+import { fitTerms } from './terms.js';
 import { BYTES_PER_SECOND, SAMPLE_RATE, pcmToWav } from './wav.js';
 
 export const DEFAULT_ELEVENLABS_BASE = 'https://api.elevenlabs.io';
-export const REALTIME_MODEL = 'scribe_v2_realtime';
+export const REALTIME_MODEL = 'scribe_v3_live';
 /** Batch models, newest first: an account or region without the newest falls back to the next. */
 export const BATCH_MODELS = ['scribe_v3', 'scribe_v2'];
 
@@ -137,12 +138,17 @@ export function elevenUrl(path: string): string {
   return apiUrl(httpOrigin(elevenBase()), path);
 }
 
-export function realtimeUrl(o: { model?: string; language?: string }): string {
+export function realtimeUrl(o: { model?: string; language?: string; terms?: readonly string[] }): string {
   const u = new URL(apiUrl(wsOrigin(elevenBase()), '/speech-to-text/realtime'));
   u.searchParams.set('model_id', o.model || REALTIME_MODEL);
   u.searchParams.set('audio_format', 'pcm_16000');
   u.searchParams.set('commit_strategy', 'manual');
+  // Without the "er" and "um", false starts and coughs. It is off unless asked for.
+  u.searchParams.set('no_verbatim', 'true');
   if (o.language) u.searchParams.set('language_code', o.language);
+  // One sentence in two languages, as in "сделай commit": each in its own script.
+  else if (/v3/.test(u.searchParams.get('model_id')!)) u.searchParams.set('multilang_mode', 'true');
+  for (const t of fitTerms(o.terms ?? [])) u.searchParams.append('keyterms', t);
   return u.toString();
 }
 
@@ -153,6 +159,8 @@ export interface ElevenBatchOptions {
   /** Explicit model id; undefined tries BATCH_MODELS in order. */
   model?: string;
   language?: string;
+  /** Words to expect (see terms.ts). */
+  terms?: readonly string[];
   signal?: AbortSignal;
   /** This request's proxy (undefined = the global one). */
   proxy?: string;
@@ -166,6 +174,8 @@ export async function elevenTranscribe(pcm: Buffer, o: ElevenBatchOptions): Prom
     form.append('model_id', models[i]);
     // Dictation wants words only, not "(laughs)"-style audio event tags.
     form.append('tag_audio_events', 'false');
+    form.append('no_verbatim', 'true');
+    for (const t of fitTerms(o.terms ?? [])) form.append('keyterms', t);
     if (o.language) form.append('language_code', o.language);
     form.append('file', file, 'audio.wav');
     try {
@@ -219,6 +229,8 @@ export interface RealtimeOptions {
   apiKey: string;
   model?: string;
   language?: string;
+  /** Words to expect (see terms.ts). */
+  terms?: readonly string[];
   /** Full transcript so far (committed segments + current partial), on every change. */
   onText?: (text: string) => void;
   /** This connection's proxy (undefined = the global one). */

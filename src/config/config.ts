@@ -109,6 +109,8 @@ export interface VoiceConfig {
   apiKey?: string;
   model?: string;
   language?: string;
+  /** Words speech-to-text should know, such as names of projects, besides the usual ones of programmers. */
+  terms?: string[];
   /** Hold-to-talk key. "space" uses key-repeat detection; others are a toggle shortcut. */
   key: string;
   /** "hold": talk while the key is held. "toggle": press once to start, again to stop. */

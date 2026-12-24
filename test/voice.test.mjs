@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { KEY, MockServer, parseWav } from './speech-mock.mjs';
 import * as voice from '../build-test/voice/index.js';
 import { errorDetail, redirectMessage } from '../build-test/voice/elevenlabs.js';
+import { COMMON, fitTerms, voiceTerms } from '../build-test/voice/terms.js';
 import { resolveSecret } from '../build-test/config/config.js';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -238,17 +239,30 @@ test('macOS capture plan: ":default" first, list-and-retry only when ffmpeg reje
   assert.equal(await next(rejected), null, 'never retries the same spec');
 });
 
+test('the words to expect: the user\'s own first, and never more than the service takes', () => {
+  const c = { voice: { terms: ['Zebra', 'ssh', ' a<b> ', 'one two three four five six', 'x'.repeat(51), ''] }, groups: { Local: {}, zebra: {} } };
+  const t = voiceTerms(c);
+  assert.deepEqual(t.slice(0, 4), ['Zebra', 'ssh', 'a b', 'Local']);
+  assert.ok(t.includes('Claude Code') && !t.includes('SSH'), 'no word twice');
+  assert.ok(COMMON.every((x) => voiceTerms({ voice: {}, groups: {} }).includes(x)), 'all the common ones fit');
+  const many = fitTerms(Array.from({ length: 300 }, (_, i) => `term${i}`));
+  assert.ok(many.length === 100 && many.join('').length <= 1000);
+  assert.ok(fitTerms(Array.from({ length: 90 }, (_, i) => `a longer term, number ${i}`)).join('').length <= 1000);
+});
+
 test('endpoint URLs honour the base override', () => {
   const { realtimeUrl, apiUrl } = voice.voiceInternals;
   process.env.CODING_ELEVENLABS_BASE = 'http://127.0.0.1:1234';
   assert.equal(
     realtimeUrl({ language: 'en' }),
-    'ws://127.0.0.1:1234/v1/speech-to-text/realtime?model_id=scribe_v2_realtime&audio_format=pcm_16000&commit_strategy=manual&language_code=en',
+    'ws://127.0.0.1:1234/v1/speech-to-text/realtime?model_id=scribe_v3_live&audio_format=pcm_16000&commit_strategy=manual&no_verbatim=true&language_code=en',
   );
   process.env.CODING_ELEVENLABS_BASE = 'https://proxy.example/eleven/v1/';
-  assert.equal(realtimeUrl({ model: 'scribe_x_realtime' }), 'wss://proxy.example/eleven/v1/speech-to-text/realtime?model_id=scribe_x_realtime&audio_format=pcm_16000&commit_strategy=manual');
+  assert.equal(realtimeUrl({ model: 'scribe_x_realtime' }), 'wss://proxy.example/eleven/v1/speech-to-text/realtime?model_id=scribe_x_realtime&audio_format=pcm_16000&commit_strategy=manual&no_verbatim=true');
   delete process.env.CODING_ELEVENLABS_BASE;
   assert.ok(realtimeUrl({}).startsWith('wss://api.elevenlabs.io/v1/speech-to-text/realtime?'));
+  const auto = new URL(realtimeUrl({ terms: ['Claude Code', 'SSH'] })).searchParams;
+  assert.deepEqual([auto.get('multilang_mode'), auto.get('language_code'), auto.getAll('keyterms')], ['true', null, ['Claude Code', 'SSH']], 'two languages in one sentence, and the words to expect');
   assert.equal(apiUrl('https://api.openai.com', '/audio/transcriptions'), 'https://api.openai.com/v1/audio/transcriptions');
   assert.equal(apiUrl('http://h/v1', '/models'), 'http://h/v1/models');
 });
@@ -299,7 +313,7 @@ test('realtime happy path with a synthetic tone', { skip: NO_FFMPEG }, async (t)
   const sess = mock.sessions[0];
   assert.equal(sess.headers['xi-api-key'], KEY);
   assert.equal(sess.url.pathname, '/v1/speech-to-text/realtime');
-  assert.deepEqual(Object.fromEntries(sess.url.searchParams), { model_id: 'scribe_v2_realtime', audio_format: 'pcm_16000', commit_strategy: 'manual', language_code: 'en' });
+  assert.deepEqual(Object.fromEntries(sess.url.searchParams), { model_id: 'scribe_v3_live', audio_format: 'pcm_16000', commit_strategy: 'manual', no_verbatim: 'true', language_code: 'en' });
   assert.deepEqual(sess.invalid, []);
   assert.ok(sess.chunkSizes.every((n) => n > 0 && n <= 8000 && n % 2 === 0), `chunk sizes ${sess.chunkSizes}`);
   assert.ok(sess.chunkSizes.slice(0, -1).every((n) => n >= 3200), `chunks under 100 ms: ${sess.chunkSizes}`);
@@ -366,6 +380,7 @@ test('refused handshake falls back to batch with the buffered audio', { skip: NO
   assert.deepEqual(b.fields.model_id, ['scribe_v3']);
   assert.deepEqual(b.fields.language_code, ['en']);
   assert.deepEqual(b.fields.tag_audio_events, ['false']);
+  assert.deepEqual(b.fields.no_verbatim, ['true']);
   assert.equal(b.file.name, 'audio.wav');
   assert.equal(b.file.type, 'audio/wav');
   assert.equal(b.wav.sampleRate, 16000);

@@ -3,6 +3,7 @@
 import { loadConfig } from '../config/config.js';
 import { paths } from '../config/paths.js';
 import { resolveVoiceKey, resolveVoiceProxy, startVoice, type Recorder, type RecorderOptions, type VoiceSession } from '../voice/index.js';
+import { voiceTerms } from '../voice/terms.js';
 
 /** A device that sends nothing for this long is gone. */
 const QUIET_MS = 30_000;
@@ -48,7 +49,7 @@ export class Dictation {
     const { proxy, error } = resolveVoiceProxy(cfg.voice);
     if (!resolveVoiceKey(cfg.voice)) throw new Error(`Voice input is not set up on ${computer}. Run /voice in coding there.`);
     if (error) throw new Error(`${error}. Fix it in /voice on ${computer}.`);
-    this.session = startVoice({ ...cfg.voice, realtime: live && cfg.voice.realtime, proxy: proxy ?? cfg.proxy }, {
+    this.session = startVoice({ ...cfg.voice, terms: voiceTerms(cfg), realtime: live && cfg.voice.realtime, proxy: proxy ?? cfg.proxy }, {
       stopMs: STOP_MS,
       source: (on) => {
         this.source = new Source(on);

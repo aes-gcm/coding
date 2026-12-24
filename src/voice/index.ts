@@ -57,6 +57,8 @@ export interface VoiceSettings {
   model?: string;
   /** ISO code; undefined (or "auto") = auto-detect. */
   language?: string;
+  /** Words to expect (voiceTerms); ElevenLabs only. */
+  terms?: string[];
   /** Stream to the realtime endpoint (live partial text) vs. one batch request on stop. */
   realtime: boolean;
   /** Input device (platform-specific id/name); undefined = system default. */
@@ -145,15 +147,17 @@ function language(s: VoiceSettings): string | undefined {
   return l && l.toLowerCase() !== 'auto' ? l : undefined;
 }
 
+const LIVE = /realtime|_live\b/i;
+
 /** A configured model that names a realtime model applies to the socket; anything else to batch. */
 function realtimeModel(s: VoiceSettings): string {
   const m = s.model?.trim();
-  return m && /realtime/i.test(m) ? m : REALTIME_MODEL;
+  return m && LIVE.test(m) ? m : REALTIME_MODEL;
 }
 
 function batchModel(s: VoiceSettings): string | undefined {
   const m = s.model?.trim();
-  return m && !/realtime/i.test(m) ? m : undefined;
+  return m && !LIVE.test(m) ? m : undefined;
 }
 
 function envKey(name: string): string | undefined {
@@ -334,7 +338,7 @@ class Session implements VoiceSession {
     this.key = key;
     if (this.s.provider !== 'openai' && this.s.realtime) {
       // Connect first: the TLS handshake overlaps the recorder start-up; audio meanwhile is buffered.
-      this.rt = new ElevenRealtime({ apiKey: key, model: realtimeModel(this.s), language: language(this.s), proxy: this.proxy, onText: (t) => this.onLiveText(t) });
+      this.rt = new ElevenRealtime({ apiKey: key, model: realtimeModel(this.s), language: language(this.s), terms: this.s.terms, proxy: this.proxy, onText: (t) => this.onLiveText(t) });
       this.rt.connect();
     }
     this.rec = (this.o.source ?? startRecorder)({
@@ -441,7 +445,7 @@ class Session implements VoiceSession {
     const signal = AbortSignal.any([this.aborter.signal, AbortSignal.timeout(ms)]);
     const opts = { apiKey: this.key ?? '', language: language(this.s), signal, proxy: this.proxy };
     if (this.s.provider === 'openai') return openaiTranscribe(pcm, { ...opts, model: this.s.model?.trim() || undefined });
-    return elevenTranscribe(pcm, { ...opts, model: batchModel(this.s) });
+    return elevenTranscribe(pcm, { ...opts, terms: this.s.terms, model: batchModel(this.s) });
   }
 
   private onDeadline(): void {

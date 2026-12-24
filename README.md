@@ -47,7 +47,7 @@ Anthropic format.
   files, `/fork` tries something else in a copy.
 - **Sub-agents** work in the background, each to be watched in a window of its own.
 - **MCP servers, hooks, custom commands**, and instructions in `AGENTS.md`.
-- **Voice**: hold space and talk (`/voice`; ElevenLabs or OpenAI).
+- **Voice**: hold space and talk (`/voice`; ElevenLabs or OpenAI). It leaves out the "ums" and knows the words of programmers; add your own there.
 - **Computer use**: the agent can see and control apps (`/computer`).
 - **Without the interface**: `coding -p "task"`, also as JSON.
 - **Other agents can work with it**: open sessions can be read and written to, and opened, from scripts and from other
