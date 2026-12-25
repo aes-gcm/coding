@@ -98,15 +98,15 @@ import kotlinx.coroutines.launch
 private val MARK = listOf("..########..", ".##########.", "##.#......##", "##..#.....##", "##..#.....##", "##.#..###.##", ".##########.", "..##....##..")
 
 @Composable fun Mark(size: Dp, color: Color = LocalContentColor.current, modifier: Modifier = Modifier) = Canvas(modifier.size(size * MARK[0].length, size * MARK.size)) {
-    val s = size.toPx()
+    // On whole points of the screen, so that no fine lines show between the squares.
+    val s = kotlin.math.floor(size.toPx()).coerceAtLeast(1f)
     for ((y, row) in MARK.withIndex()) {
-        // Whole stretches, so that no fine lines show between the squares.
         var x = 0
         while (x < row.length) {
             if (row[x] != '#') { x++; continue }
             val from = x
             while (x < row.length && row[x] == '#') x++
-            drawRect(color, Offset(from * s, y * s), Size((x - from) * s, s + 0.5f))
+            drawRect(color, Offset(from * s, y * s), Size((x - from) * s, s))
         }
     }
 }
@@ -229,8 +229,8 @@ class MenuItem(val text: String, @param:DrawableRes val icon: Int? = null, val b
 
 @Composable fun Menu(open: Boolean, close: () -> Unit, items: List<MenuItem>, head: String? = null) = DropdownMenu(open, close, shape = RoundedCornerShape(18.dp), containerColor = C.panel, border = androidx.compose.foundation.BorderStroke(0.5.dp, C.hairline), modifier = Modifier.widthIn(min = 200.dp)) {
     for ((n, i) in items.withIndex()) {
-        if (i.apart) HorizontalDivider(Modifier.padding(horizontal = 14.dp, vertical = 4.dp), color = C.hairline)
-        if (head != null && i.apart && n > 0) Text(head, Modifier.padding(16.dp, 6.dp, 16.dp, 4.dp), C.secondary, style = T.footnote)
+        if (i.apart) HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = C.hairline)
+        if (head != null && i.apart && n > 0) Text(head, Modifier.padding(12.dp, 6.dp, 12.dp, 4.dp), C.secondary, style = T.footnote)
         DropdownMenuItem(
             { Text(i.text, style = T.callout, color = if (i.bad) C.bad else C.ink) }, { close(); i.action() },
             leadingIcon = i.icon?.let { { Icon(it, 22.dp, if (i.bad) C.bad else C.ink) } }, trailingIcon = if (i.on == true) { { Icon(R.drawable.ic_check, 20.dp, C.ink) } } else null,

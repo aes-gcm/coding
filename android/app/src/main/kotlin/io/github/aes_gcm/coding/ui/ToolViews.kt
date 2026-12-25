@@ -102,7 +102,7 @@ private fun thought(s: Step) = s.seconds?.takeIf { it >= 1 }?.let { "Thought for
     val b = picture(remember(name) { phone.chats.photo(name, chat) })
     if (b == null) Box(Modifier.fillMaxWidth().height(380.dp).background(C.card, RoundedCornerShape(24.dp))) else Held(listOf(
         MenuItem("Save to the photos", R.drawable.ic_download) { phone.savePicture(context, b.asAndroidBitmap()) }, MenuItem("Copy", R.drawable.ic_content_copy) { phone.copyPicture(context, b.asAndroidBitmap()) }, MenuItem("Share", R.drawable.ic_share) { phone.share(context, b.asAndroidBitmap()) },
-    ), RoundedCornerShape(24.dp)) { Pictures(listOf(b), large = true) }
+    )) { Pictures(listOf(b), large = true) }
 }
 
 @Composable private fun DeedsSheet(phone: Phone, steps: List<Step>, onClose: () -> Unit) = Sheet(onClose) { hand ->

@@ -250,7 +250,7 @@ private enum class Panel { Folder, Model, New, Session, SessionModel }
     } else {
         if (talk.isNew && !talk.opening) Row(Modifier.fillMaxWidth().padding(14.dp, 8.dp, 14.dp, 0.dp)) {
             val name = folderName(talk.startFolder, h.folders?.home)
-            Row(Modifier.floating(CircleShape).clickable(h.folders != null, "Folder") { panel(Panel.Folder) }.heightIn(min = 40.dp).padding(horizontal = 14.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
+            Row(Modifier.floating(CircleShape).clickable(h.folders != null, "Choose the folder") { panel(Panel.Folder) }.heightIn(min = 40.dp).padding(horizontal = 14.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
                 Icon(R.drawable.ic_folder, 20.dp, C.secondary)
                 Text(name.ifEmpty { "Folder" }, Modifier.widthIn(max = 260.dp), style = T.subheadline.medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -299,14 +299,14 @@ private enum class Panel { Folder, Model, New, Session, SessionModel }
 
 @Composable private fun NewSheet(talk: Talk, close: () -> Unit) = Sheet(close, whole = true) { hand ->
     val phone = LocalPhone.current
-    SheetHead("New session", close = { hand.close() }) { RoundButton(R.drawable.ic_check, "Done", filled = true) { hand.close() } }
+    SheetHead("New session") { RoundButton(R.drawable.ic_check, "Done", filled = true) { hand.close() } }
     Form {
         Group("Title", panel = true) { field(talk.name, "Chosen by the agent", done = { hand.close() }) { talk.name = it } }
         Group(panel = true) { button("Open without a message", talk.startFolder.isNotEmpty()) { hand.close { phone.scope.launch { talk.open() } } } }
     }
 }
 
-@Composable private fun FolderSheet(talk: Talk, close: () -> Unit) = Sheet(close) { hand ->
+@Composable private fun FolderSheet(talk: Talk, close: () -> Unit) = Sheet(close, whole = true) { hand ->
     val phone = LocalPhone.current
     class Listing(val path: String, val parent: String?, val folders: List<String>, val drives: List<String>)
     var at by remember { mutableStateOf<Listing?>(null) }
@@ -352,7 +352,7 @@ private val MODES = listOf(Triple("auto", "Autonomous", "Never asks"), Triple("a
     fun ask(m: String, p: Json = obj()) { talk.sid?.let { sid -> phone.scope.launch { phone.attempt { h.session(sid, m, p) } } } }
     fun rename() { val t = title.trim(); if (t.isNotEmpty() && talk.state?.title?.let { it != t } == true) ask("rename", obj("title" to t)) }
     DisposableEffect(Unit) { onDispose { rename() } }
-    SheetHead("Session", close = { hand.close() }) { RoundButton(R.drawable.ic_check, "Done", filled = true) { hand.close() } }
+    SheetHead("Session") { RoundButton(R.drawable.ic_check, "Done", filled = true) { hand.close() } }
     val s = talk.state ?: return@Sheet
     Form {
         Group("Title", panel = true) { field(title, "Title", done = ::rename) { title = it } }

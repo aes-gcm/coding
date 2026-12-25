@@ -136,17 +136,19 @@ import kotlin.math.exp
     val there by rememberUpdatedState(hasOlder)
     LaunchedEffect(k) { while (true) { snapshotFlow { there && !k.young && list.firstVisibleItemIndex < 6 && list.layoutInfo.totalItemsCount > 0 }.first { it }; more(); withFrameNanos {}; withFrameNanos {} } }
 
-    Box(Modifier.fillMaxSize().pointerInput(Unit) {
-        // A tap anywhere puts the keyboard away, also on something that does something else as well.
-        awaitEachGesture { awaitFirstDown(false, PointerEventPass.Initial); if (waitForUpOrCancellation(PointerEventPass.Final) != null) focus.clearFocus() }
-    }) {
-        LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(top = 12.dp, bottom = with(density) { under.toDp() } + 16.dp), verticalArrangement = Arrangement.spacedBy(18.dp), horizontalAlignment = Alignment.CenterHorizontally, content = content)
-    }
-    Box(Modifier.fillMaxSize(), Alignment.BottomCenter) {
-        Column(Modifier.fillMaxWidth().onSizeChanged { under = it.height }.background(Brush.verticalGradient(0f to C.paper.copy(alpha = 0f), 0.35f to C.paper.copy(alpha = 0.85f), 1f to C.paper)).navigationBarsPadding().imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.widthIn(max = 760.dp).fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().pointerInput(Unit) { awaitEachGesture { awaitFirstDown(false).consume() } }, content = dock)
-                androidx.compose.animation.AnimatedVisibility(far && !k.atEnd, Modifier.align(Alignment.TopEnd).padding(end = 14.dp).offsetUp(), fadeIn(smooth()) + scaleIn(smooth(), 0.7f), fadeOut(smooth()) + scaleOut(smooth(), 0.7f)) { RoundButton(R.drawable.ic_arrow_downward, "To the end") { scope.launch { k.atEnd = true } } }
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().pointerInput(Unit) {
+            // A tap anywhere puts the keyboard away, also on something that does something else as well.
+            awaitEachGesture { awaitFirstDown(false, PointerEventPass.Initial); if (waitForUpOrCancellation(PointerEventPass.Final) != null) focus.clearFocus() }
+        }) {
+            LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(top = 12.dp, bottom = with(density) { under.toDp() } + 16.dp), verticalArrangement = Arrangement.spacedBy(18.dp), horizontalAlignment = Alignment.CenterHorizontally, content = content)
+        }
+        Box(Modifier.fillMaxSize(), Alignment.BottomCenter) {
+            Column(Modifier.fillMaxWidth().onSizeChanged { under = it.height }.background(Brush.verticalGradient(0f to C.paper.copy(alpha = 0f), 0.35f to C.paper.copy(alpha = 0.85f), 1f to C.paper)).navigationBarsPadding().imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.widthIn(max = 760.dp).fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().pointerInput(Unit) { awaitEachGesture { awaitFirstDown(false).consume() } }, content = dock)
+                    androidx.compose.animation.AnimatedVisibility(far && !k.atEnd, Modifier.align(Alignment.TopEnd).padding(end = 14.dp).offsetUp(), fadeIn(smooth()) + scaleIn(smooth(), 0.7f), fadeOut(smooth()) + scaleOut(smooth(), 0.7f)) { RoundButton(R.drawable.ic_arrow_downward, "To the end") { scope.launch { k.atEnd = true } } }
+                }
             }
         }
     }
@@ -161,15 +163,15 @@ fun LazyListScope.entry(key: Any, content: @Composable () -> Unit) = item(key) {
 /** What the user wrote. */
 @Composable fun Bubble(text: String, images: List<ImageBitmap> = emptyList(), menu: List<MenuItem> = emptyList()) = Column(Modifier.fillMaxWidth().padding(start = 44.dp), Arrangement.spacedBy(6.dp), Alignment.End) {
     if (images.isNotEmpty()) Pictures(images, trailing = true)
-    if (text.isNotEmpty()) Held(menu, RoundedCornerShape(22.dp)) { Text(text, Modifier.background(C.ink.copy(alpha = 0.09f), RoundedCornerShape(22.dp)).padding(horizontal = 16.dp, vertical = 11.dp), style = T.body.copy(lineHeight = T.answer.lineHeight * 0.96f)) }
+    if (text.isNotEmpty()) Held(menu) { Text(text, Modifier.background(C.ink.copy(alpha = 0.09f), RoundedCornerShape(22.dp)).padding(horizontal = 16.dp, vertical = 11.dp), style = T.body.copy(lineHeight = T.answer.lineHeight * 0.96f)) }
 }
 
 /** A finger that rests on it opens a menu. */
-@Composable fun Held(menu: List<MenuItem>, shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(8.dp), content: @Composable () -> Unit) {
+@Composable fun Held(menu: List<MenuItem>, content: @Composable () -> Unit) {
     var open by remember { mutableStateOf(false) }
     val hand = LocalHapticFeedback.current
     Box {
-        Box(if (menu.isEmpty()) Modifier else Modifier.clip(shape).combinedClickable(null, null, onLongClickLabel = "More", onLongClick = { hand.performHapticFeedback(HapticFeedbackType.LongPress); open = true }) {}) { content() }
+        Box(if (menu.isEmpty()) Modifier else Modifier.combinedClickable(null, null, onLongClickLabel = "More", onLongClick = { hand.performHapticFeedback(HapticFeedbackType.LongPress); open = true }) {}) { content() }
         if (menu.isNotEmpty()) Menu(open, { open = false }, menu)
     }
 }
@@ -196,7 +198,7 @@ fun LazyListScope.entry(key: Any, content: @Composable () -> Unit) = item(key) {
     }
     // Not more than fits above a keyboard.
     if (messages.size > 2) Text("${messages.size - 2} more", Modifier.padding(end = 6.dp), C.secondary, style = T.caption)
-    for ((text, images) in messages.takeLast(2)) Held(listOf(MenuItem("Interrupt and send now", R.drawable.ic_arrow_upward, action = now), MenuItem("Take it back", R.drawable.ic_undo, action = back)), RoundedCornerShape(21.dp)) {
+    for ((text, images) in messages.takeLast(2)) Held(listOf(MenuItem("Interrupt and send now", R.drawable.ic_arrow_upward, action = now), MenuItem("Take it back", R.drawable.ic_undo, action = back))) {
         Row(Modifier.background(C.card, RoundedCornerShape(21.dp)).padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             images.firstOrNull()?.let { Image(it, null, Modifier.size(28.dp).clip(RoundedCornerShape(7.dp)), contentScale = ContentScale.Crop) }
             Text(text.ifEmpty { if (images.size == 1) "A photo" else "${images.size} photos" }, color = C.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
