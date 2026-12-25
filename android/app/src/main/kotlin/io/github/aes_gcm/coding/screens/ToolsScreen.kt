@@ -338,8 +338,8 @@ import kotlinx.coroutines.launch
     SheetHead(if (before) "Your services from before" else "A password for your keys", close = { hand.close() })
     Form {
         Group(foot = error.ifEmpty { if (before) "The services in this folder are closed with the password that you chose then." else "Services with their keys, tools and memory are kept in the folder too, closed with it. Write it down: nobody can find it out for you." }, bad = error.isNotEmpty(), panel = true) {
-            field(one, "Password", plain = true, mono = true, kind = KeyboardType.Text, done = { if (before) go() }) { one = it }
-            if (!before) field(two, "The same once more", plain = true, mono = true, done = ::go) { two = it }
+            field(one, "Password", plain = true, mono = true, kind = KeyboardType.Password, done = { if (before) go() }) { one = it }
+            if (!before) field(two, "The same once more", plain = true, mono = true, kind = KeyboardType.Password, done = ::go) { two = it }
         }
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             MainButton(if (before) "Open" else "Keep them", enabled = one.isNotEmpty(), busy = busy) { go() }

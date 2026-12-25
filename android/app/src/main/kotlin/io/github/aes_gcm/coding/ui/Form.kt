@@ -131,11 +131,11 @@ fun Rows.field(value: String, hint: String, plain: Boolean = false, lines: IntRa
     RowBox { Field(value, set, hint, Modifier.weight(1f), if (mono) T.command else T.body, lines, plain, kind, done) }
 }
 
-/** A key: seen while it is written, and only its end afterwards. Not a password field: Android would offer to keep it as one. */
+/** A key: seen while it is written, and only its end afterwards. The keyboard takes it for a password: it learns nothing of it. */
 fun Rows.key(key: String, set: (String) -> Unit) = row {
     var writing by remember { mutableStateOf(key.isEmpty()) }
     RowBox {
-        if (writing) Field(key, set, "Key", Modifier.weight(1f), T.body.copy(fontFamily = FontFamily.Monospace), plain = true) else {
+        if (writing) Field(key, set, "Key", Modifier.weight(1f), T.body.copy(fontFamily = FontFamily.Monospace), plain = true, kind = KeyboardType.Password) else {
             Text("Key", Modifier.weight(1f))
             Text("…${key.takeLast(4)}", color = C.secondary, style = T.body.copy(fontFamily = FontFamily.Monospace))
             PlainText("Change", style = T.body.semi) { set(""); writing = true }

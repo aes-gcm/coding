@@ -190,8 +190,8 @@ private fun page(body: String, dark: Boolean) = """
     html, body { margin: 0; background: transparent; color: var(--ink); font: 16px/1.4 system-ui, sans-serif; }
     body { padding: 2px 16px 16px; overflow-x: hidden; }
     button, input, select, textarea { font: inherit; color: inherit; }
-    button { border: 0; border-radius: 12px; padding: 10px 16px; background: color-mix(in srgb, var(--ink) 12%, transparent); }
-    input:not([type=range]):not([type=checkbox]):not([type=radio]):not([type=color]), select, textarea { border: 0; border-radius: 12px; padding: 10px 12px; background: color-mix(in srgb, var(--ink) 8%, transparent); max-width: 100%; }
+    button { border: 0; border-radius: 12px; padding: 10px 16px; background: ${if (dark) "rgba(255,255,255,.14)" else "rgba(0,0,0,.1)"}; }
+    input:not([type=range]):not([type=checkbox]):not([type=radio]):not([type=color]), select, textarea { border: 0; border-radius: 12px; padding: 10px 12px; background: ${if (dark) "rgba(255,255,255,.09)" else "rgba(0,0,0,.07)"}; max-width: 100%; }
     </style></head><body>$body
     <script>(() => { const say = () => coding.height(Math.ceil(document.body.getBoundingClientRect().height)); new ResizeObserver(say).observe(document.body); addEventListener('load', say); say(); })()</script></body></html>
 """.trimIndent()

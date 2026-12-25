@@ -132,7 +132,7 @@ private enum class Panel { Folder, Model, New, Session, SessionModel }
     val all = talk.entries
     val passages = remember(all) { Passage.all(all) }
     // Not before there is something: a conversation opens at its end.
-    if (!talk.here) return Box(Modifier.fillMaxSize().padding(bottom = 80.dp), Alignment.Center) { Spinner(28.dp) }
+    if (!talk.here && !talk.gone) return Box(Modifier.fillMaxSize().padding(bottom = 80.dp), Alignment.Center) { Spinner(28.dp) }
     Thread(talk.sends, talk.hasOlder, { talk.older() }, { Dock(talk, panel) }) {
         if (talk.isNew && !talk.opening) entry("mark") {
             Column(Modifier.fillMaxWidth().padding(30.dp, 130.dp, 30.dp, 0.dp), Arrangement.spacedBy(18.dp), Alignment.CenterHorizontally) {
