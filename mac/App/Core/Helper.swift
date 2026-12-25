@@ -20,14 +20,18 @@ import UniformTypeIdentifiers
     /// Goes up when the conversation shall show its end.
     var toEnd = 0
 
-    @ObservationIgnored weak var view: MessageText?
+    var view: MessageText? { fields.allObjects.first { $0.window != nil && $0.draft === draft } }
+    @ObservationIgnored let fields = NSHashTable<MessageText>.weakObjects()
     @ObservationIgnored private unowned let desk: Desk
-    @ObservationIgnored private var draft: Draft?
-    @ObservationIgnored private var voice: Voice?
-    @ObservationIgnored private var hosts: [Host] = []
-    @ObservationIgnored private var send: () -> Void = {}
-    @ObservationIgnored private var stop: () -> Void = {}
-    @ObservationIgnored private var busy: () -> Bool = { false }
+    /// What a field belongs to, by its draft. A question swaps one field for another, and SwiftUI may bring the first one back
+    /// without a word: which of them counts is looked up when it matters.
+    private struct Place { let draft: Draft, voice: Voice, hosts: [Host], send: () -> Void, stop: () -> Void }
+    @ObservationIgnored private var places: [ObjectIdentifier: Place] = [:]
+    @ObservationIgnored private var last: Place?
+    private var place: Place? { places[ObjectIdentifier(desk.draft)] ?? last }
+    private var draft: Draft? { place?.draft }
+    private var voice: Voice? { place?.voice }
+    private var hosts: [Host] { place?.hosts ?? [] }
     @ObservationIgnored private var asking: Task<Void, Never>?
     /// What was written before, the newest first; where one is in it, and what was in the field.
     @ObservationIgnored private var before: [String] = []
@@ -42,10 +46,12 @@ import UniformTypeIdentifiers
     private var host: Host { Phone.shared.host }
     private var folder: String { desk.talk.isNew ? desk.talk.startFolder : desk.talk.folder }
 
-    func attach(draft: Draft, voice: Voice, hosts: [Host], send: @escaping () -> Void, stop: @escaping () -> Void, busy: @escaping () -> Bool) {
-        if self.draft !== draft { close() ; (at, before) = (-1, []) }
-        (self.draft, self.voice, self.hosts, self.send, self.stop, self.busy) = (draft, voice, hosts, send, stop, busy)
+    func attach(draft: Draft, voice: Voice, hosts: [Host], send: @escaping () -> Void, stop: @escaping () -> Void) {
+        if places[ObjectIdentifier(draft)] == nil { close(); (at, before) = (-1, []) }
+        last = .init(draft: draft, voice: voice, hosts: hosts, send: send, stop: stop)
+        places[ObjectIdentifier(draft)] = last
     }
+    func detach(_ d: ObjectIdentifier) { places[d] = nil }
 
     func focus() {
         // A new conversation brings a new field.
@@ -151,6 +157,8 @@ import UniformTypeIdentifiers
     /// Return: a command, a command of the shell, or a message.
     func enter() {
         guard let draft else { return }
+        // What is typed next, before the window has drawn itself anew, does not go behind the words that were sent.
+        defer { if draft.text.isEmpty { view?.clear() } }
         let t = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
         (at, kept) = (-1, "")
         if t.hasPrefix("!") {
@@ -173,13 +181,13 @@ import UniformTypeIdentifiers
             if !known, m.2.isEmpty, !name.contains("/"), name.count < 30 { return Phone.shared.say("There is no command /\(name)") }
         }
         if !t.isEmpty { before.insert(t, at: 0) }
-        send()
+        place?.send()
     }
 
     /// Words of the user that did not come from the field.
     func say(_ text: String) {
         draft?.text = text
-        send()
+        place?.send()
     }
 
     /// "@", "/" or "!" from the menu.
@@ -204,7 +212,7 @@ import UniformTypeIdentifiers
             if v.string.utf16.prefix(v.selectedRange().location).last == 0x5c {
                 v.deleteBackward(nil)
                 v.type("\n")
-            } else if voice?.talk != nil { send() } else { enter() }
+            } else if voice?.talk != nil { place?.send() } else { enter() }
             return true
         case 48: // Tab
             if mods == .shift { desk.nextMode(); return true }
@@ -237,7 +245,7 @@ import UniformTypeIdentifiers
         if !items.isEmpty { close(); return true }
         if voice?.talk != nil { voice?.cancel(); return true }
         if desk.picture != nil { desk.picture = nil; return true }
-        if busy() { stop(); escaped = .distantPast; return true }
+        if let s = desk.talk.state, s.busy || s.shell { place?.stop(); escaped = .distantPast; return true }
         defer { escaped = .now }
         guard Date.now.timeIntervalSince(escaped) < 0.6 else { return true }
         if let d = draft, !d.text.isEmpty {

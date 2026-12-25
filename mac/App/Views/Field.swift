@@ -8,6 +8,7 @@ struct Field: NSViewRepresentable {
     let said: String?
     let hint: String
     let helper: Helper
+    let draft: Draft
     private static let most = 12
 
     func makeCoordinator() -> Ear { Ear(self) }
@@ -15,7 +16,8 @@ struct Field: NSViewRepresentable {
     func makeNSView(context: Context) -> Holder {
         let v = MessageText(usingTextLayoutManager: false)
         v.delegate = context.coordinator
-        v.helper = helper
+        (v.helper, v.draft) = (helper, draft)
+        helper.fields.add(v)
         (v.isRichText, v.allowsUndo, v.drawsBackground, v.importsGraphics) = (false, true, false, false)
         (v.isAutomaticQuoteSubstitutionEnabled, v.isAutomaticDashSubstitutionEnabled, v.isAutomaticTextReplacementEnabled) = (false, false, false)
         v.isContinuousSpellCheckingEnabled = false
@@ -28,15 +30,14 @@ struct Field: NSViewRepresentable {
         s.documentView = v
         (s.drawsBackground, s.hasVerticalScroller, s.borderType, s.autohidesScrollers, s.verticalScrollElasticity) = (false, true, .noBorder, true, .none)
         s.scrollerStyle = .overlay
-        helper.view = v
         return s
     }
 
     func updateNSView(_ s: Holder, context: Context) {
         context.coordinator.field = self
         guard let v = s.documentView as? MessageText else { return }
-        v.helper = helper
-        if v.window != nil { helper.view = v }
+        (v.helper, v.draft) = (helper, draft)
+        helper.fields.add(v)
         let shell = text.hasPrefix("!"), size = TextSize.points(14)
         let font = shell ? NSFont.monospacedSystemFont(ofSize: size - 1, weight: .regular) : .systemFont(ofSize: size)
         if v.font != font { v.font = font }
@@ -77,6 +78,7 @@ struct Field: NSViewRepresentable {
 
 final class MessageText: NSTextView {
     weak var helper: Helper?
+    weak var draft: Draft?
     var hint = "" { didSet { if hint != oldValue { needsDisplay = true } } }
 
     func high(for width: CGFloat, most: Int) -> CGFloat {
@@ -97,6 +99,11 @@ final class MessageText: NSTextView {
         textStorage?.replaceCharacters(in: r, with: NSAttributedString(string: s, attributes: typingAttributes))
         setSelectedRange(.init(location: r.location + (s as NSString).length, length: 0))
         didChangeText()
+    }
+    func clear() {
+        guard !string.isEmpty else { return }
+        (string, needsDisplay) = ("", true)
+        invalidateIntrinsicContentSize()
     }
     func type(_ s: String) { insertText(s, replacementRange: selectedRange()) }
 

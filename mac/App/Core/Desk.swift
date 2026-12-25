@@ -46,6 +46,9 @@ struct GoingBack: Identifiable { let id = UUID(); var message: String? }
 
     func use() { used = .now }
 
+    /// What the message field writes into: the answer to a question, while there is one.
+    var draft: Draft { center.draft(talk.ask.flatMap { a in a.inWords.map { _ in "ask-\(a.id)" } } ?? talk.draftId) }
+
     private func show(_ t: Talk) {
         guard t !== talk else { return }
         t.written = "new \(id)"

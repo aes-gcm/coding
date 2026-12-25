@@ -40,6 +40,9 @@ Anthropic format.
 > **By default coding does not ask before it changes files or runs commands.** Shift+Tab switches to asking or to planning
 > only, `coding --ask` starts that way, and `"mode": "ask"` in `~/.coding/settings.json` keeps it.
 
+On a Mac the same agent also comes in windows, with the same settings and chats. It is not in the App Store: you build it
+yourself. [The Mac app](docs/MACOS.md).
+
 ## What it does
 
 - **Any model**, switched in the middle of a chat with `/model`, with its own reasoning effort.
@@ -102,7 +105,7 @@ npm link           # puts this clone's coding on the PATH
 npm test
 ```
 
-[Windows](docs/WINDOWS.md) · [Remote control](docs/REMOTE.md) · [iPhone app](docs/IPHONE.md) · [Releases](docs/RELEASES.md)
+[Windows](docs/WINDOWS.md) · [Mac app](docs/MACOS.md) · [Remote control](docs/REMOTE.md) · [iPhone app](docs/IPHONE.md) · [Releases](docs/RELEASES.md)
 
 ## License
 

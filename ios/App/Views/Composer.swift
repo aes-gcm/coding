@@ -176,6 +176,10 @@ struct Composer: View {
     private var talk: Dictation? { voice.talk }
     private var empty: Bool { draft.isEmpty && talk == nil }
 
+    #if os(macOS)
+    private func attach() { helper.attach(draft: draft, voice: voice, hosts: hosts, send: go, stop: { stop?() }) }
+    #endif
+
     var body: some View {
         VStack(spacing: 0) {
             if !draft.images.isEmpty { thumbs }
@@ -226,9 +230,10 @@ struct Composer: View {
         .sensoryFeedback(.impact(weight: .light), trigger: sending)
         #if os(macOS)
         .overlay(alignment: .top) { Suggestions(helper: helper).padding(.horizontal, 12).alignmentGuide(.top) { $0[.bottom] } }
-        .onAppear { helper.attach(draft: draft, voice: voice, hosts: hosts, send: go, stop: { stop?() }, busy: { busy && stop != nil }) }
-        .onChange(of: busy) { helper.attach(draft: draft, voice: voice, hosts: hosts, send: go, stop: { stop?() }, busy: { busy && stop != nil }) }
-        .onChange(of: disabled) { helper.attach(draft: draft, voice: voice, hosts: hosts, send: go, stop: { stop?() }, busy: { busy && stop != nil }) }
+        .onAppear { attach() }
+        .onChange(of: ObjectIdentifier(draft)) { was, _ in helper.detach(was); attach() }
+        .onChange(of: [busy, disabled]) { attach() }
+        .onDisappear { helper.detach(ObjectIdentifier(draft)) }
         #else
         .photosPicker(isPresented: $picking, selection: $picked, maxSelectionCount: max(1, Draft.mostImages - draft.images.count), matching: .images)
         .onChange(of: picked) { _, now in
@@ -288,7 +293,7 @@ struct Composer: View {
         case .finishing: "Writing it down"
         }
         #if os(macOS)
-        return Field(text: $draft.text, said: talk == nil ? nil : voice.said, hint: hint, helper: helper).accessibilityIdentifier("message")
+        return Field(text: $draft.text, said: talk == nil ? nil : voice.said, hint: hint, helper: helper, draft: draft).accessibilityIdentifier("message")
         #else
         return TextField(hint, text: talk == nil ? $draft.text : .constant(joined(draft.text, voice.said)), axis: .vertical)
             .lineLimit(1 ... 7)
@@ -385,15 +390,18 @@ struct Composer: View {
 
     private func go() {
         guard !empty, !disabled else { return }
-        Task {
-            // Sent while talking: that ends first.
-            if talk != nil, await !voice.end(into: draft) { return }
-            let m = Outgoing(text: draft.text.trimmingCharacters(in: .whitespacesAndNewlines), images: draft.images)
-            guard !m.isEmpty else { return }
-            (draft.text, draft.images) = ("", [])
-            sending += 1
-            if await !send(m) { draft.putBack(m) }
-        }
+        // Taken at once: nothing that is written a moment later gets into it.
+        guard talk != nil else { return hand() }
+        // Sent while talking: that ends first.
+        Task { if await voice.end(into: draft) { hand() } }
+    }
+
+    private func hand() {
+        let m = Outgoing(text: draft.text.trimmingCharacters(in: .whitespacesAndNewlines), images: draft.images)
+        guard !m.isEmpty else { return }
+        (draft.text, draft.images) = ("", [])
+        sending += 1
+        Task { if await !send(m) { draft.putBack(m) } }
     }
 }
 

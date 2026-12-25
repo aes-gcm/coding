@@ -108,19 +108,23 @@ struct AddProvider: View {
     @State private var busy = false
     @State private var error = ""
     @State private var added: (key: String, name: String)?
+    private enum Line { case address, key }
+    @FocusState private var writing: Line?
 
     var body: some View {
         if let added { ChooseModels(key: added.key, name: added.name, embedded: embedded, done: done) } else {
             VStack(spacing: 0) {
                 if chosen != nil || own { form } else { list }
-                Divider()
-                HStack {
-                    if chosen != nil || own { Button("Back") { (chosen, own, error, key) = (nil, false, "", "") } } else if !embedded { Button("Cancel", action: done).keyboardShortcut(.cancelAction) }
-                    Spacer()
-                    if busy { ProgressView().controlSize(.small) }
-                    if chosen != nil || own { Button("Continue", action: add).keyboardShortcut(.defaultAction).disabled(busy || (needsAddress && address.trimmingCharacters(in: .whitespaces).isEmpty)) }
+                if chosen != nil || own || !embedded {
+                    Divider()
+                    HStack {
+                        if chosen != nil || own { Button("Back") { (chosen, own, error, key) = (nil, false, "", "") } } else if !embedded { Button("Cancel", action: done).keyboardShortcut(.cancelAction) }
+                        Spacer()
+                        if busy { ProgressView().controlSize(.small) }
+                        if chosen != nil || own { Button("Continue", action: add).keyboardShortcut(.defaultAction).disabled(busy || (needsAddress && address.trimmingCharacters(in: .whitespaces).isEmpty)) }
+                    }
+                    .padding(14)
                 }
-                .padding(14)
             }
             .frame(width: 520).frame(minHeight: embedded ? 200 : 480, maxHeight: 480)
             .task {
@@ -131,18 +135,23 @@ struct AddProvider: View {
         }
     }
 
+    private var hits: [Entry] { (all ?? []).filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || $0.id.localizedCaseInsensitiveContains(query) } }
+    private func byAddress() {
+        if query.contains("://") { address = query.trimmingCharacters(in: .whitespaces) }
+        own = true
+    }
+
     private var needsAddress: Bool { own || chosen?.address.isEmpty == true }
 
     private var list: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) { Image(systemName: "magnifyingglass").foregroundStyle(.secondary); TextField("Search providers", text: $query).textFieldStyle(.plain) }.padding(.horizontal, 16).frame(height: 42)
+            HStack(spacing: 8) { Image(systemName: "magnifyingglass").foregroundStyle(.secondary); TextField("Search providers", text: $query).textFieldStyle(.plain).onSubmit { if let one = hits.first, hits.count == 1 { chosen = one } else if query.contains("://") { byAddress() } } }.padding(.horizontal, 16).frame(height: 42)
             Divider()
-            if let all {
-                let hits = all.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || $0.id.localizedCaseInsensitiveContains(query) }
+            if all != nil {
                 List {
                     let found = hits.filter(\.found)
                     if !found.isEmpty { SwiftUI.Section("Their key is in your shell already") { ForEach(found) { row($0) } } }
-                    SwiftUI.Section { Button { own = true } label: { line("Another one, by its address", "Anything that speaks like OpenAI or Anthropic, also on this Mac: Ollama, LM Studio, vLLM") }.buttonStyle(.plain) }
+                    SwiftUI.Section { Button { byAddress() } label: { line("Another one, by its address", "Anything that speaks like OpenAI or Anthropic, also on this Mac: Ollama, LM Studio, vLLM") }.buttonStyle(.plain) }
                     let first = popular.compactMap { id in hits.first { $0.id == id && !$0.found } }
                     if !first.isEmpty { SwiftUI.Section("Used by many") { ForEach(first) { row($0) } } }
                     let rest = hits.filter { !$0.found && !popular.contains($0.id) }
@@ -158,12 +167,12 @@ struct AddProvider: View {
     private var form: some View {
         Form {
             SwiftUI.Section(chosen?.name ?? "Another provider") {
-                if needsAddress { TextField("Address", text: $address, prompt: Text(own ? "https://api.example.com/v1 or http://localhost:11434/v1" : "The address of its API")) }
+                if needsAddress { TextField("Address", text: $address, prompt: Text(own ? "https://api.example.com/v1 or http://localhost:11434/v1" : "The address of its API")).focused($writing, equals: .address) }
                 if own {
                     TextField("Name", text: $name, prompt: Text("From the address, if empty"))
                     Picker("Speaks like", selection: $format) { ForEach(Self.formats, id: \.0) { Text($0.1).tag($0.0) } }
                 }
-                if let c = chosen, c.found { LabeledContent("Key", value: "From $\(c.variable)") } else { TextField("Key", text: $key, prompt: Text(own ? "None for a program on this Mac" : "Paste it here")) }
+                if let c = chosen, c.found { LabeledContent("Key", value: "From $\(c.variable)") } else { TextField("Key", text: $key, prompt: Text(own ? "None for a program on this Mac" : "Paste it here")).focused($writing, equals: .key) }
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     if !error.isEmpty { Text(error).foregroundStyle(Color.bad) }
@@ -172,6 +181,7 @@ struct AddProvider: View {
             }
         }
         .formStyle(.grouped).onSubmit(add)
+        .onAppear { writing = needsAddress && address.isEmpty ? .address : .key }
     }
 
     private func add() {
@@ -244,7 +254,7 @@ struct ChooseModels: View {
         return Button { if !e.added { if on { ticked.remove(e.id) } else { ticked.insert(e.id) } } } label: {
             HStack(spacing: 10) {
                 Image(systemName: on ? "checkmark.circle.fill" : "circle").foregroundStyle(e.added ? .tertiary : on ? .primary : .secondary)
-                VStack(alignment: .leading, spacing: 1) { Text(verbatim: e.name); Text(verbatim: e.about).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1) }
+                VStack(alignment: .leading, spacing: 1) { Text(verbatim: e.name); if !e.about.isEmpty { Text(verbatim: e.about).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1) } }
                 Spacer()
                 Text(e.added ? "There already" : e.price).font(.system(size: 11)).foregroundStyle(.secondary).monospacedDigit()
             }

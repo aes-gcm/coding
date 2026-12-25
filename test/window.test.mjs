@@ -225,6 +225,26 @@ describe('sessions in windows', () => {
 const ui = { onEvent() {}, requestPermission: (_r, s) => new Promise((r) => s.addEventListener('abort', () => r({ action: 'deny' }), { once: true })), ask: async () => null, approvePlan: async () => ({ approved: false }) };
 
 describe('one chat, one session, in the terminal or in the app', () => {
+  test('one that rests and is not looked at becomes a saved chat; one that is shown or works stays', async () => {
+    const app = new App({ restMs: 1500 });
+    await app.engine.start();
+    try {
+      const open = async (text) => (await app.ask('open', { cwd: work, text })).sid;
+      const shown = await app.show(await open('hello'));
+      const works = await open('wait here');
+      const rests = await open('hello again');
+      await until(() => !app.engine.hub.sessions().some((s) => s.sid === rests), 'the resting one to end');
+      const left = app.engine.hub.sessions().map((s) => s.sid);
+      assert.ok(left.includes(shown) && left.includes(works), 'the others stay');
+      assert.ok(!app.log.some((m) => m.t === 'ended' && m.sid === rests && m.why), 'nothing went wrong');
+      gates.get('wait')?.();
+      await app.ask('close', { sid: works });
+      await app.ask('close', { sid: shown });
+    } finally {
+      app.engine.stop();
+    }
+  });
+
   test('begun in the terminal: the app shows that very session and writes into it', async () => {
     const t = await Session.create({ cwd: work, ui });
     await t.submit({ text: 'hello from the terminal', display: 'hello from the terminal', images: [] });

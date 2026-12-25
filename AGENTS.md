@@ -11,6 +11,8 @@
 - macOS, Linux and Windows. What only one of them needs is behind a check of `process.platform`.
 - The iPhone app is in `ios` (Swift, no packages; llama.cpp and stable-diffusion.cpp as libraries): `docs/IPHONE.md`. What the computers say to it and to the page is
   `src/remote/api.ts`; a change there must not break apps that are installed already.
+- The Mac app is in `mac` (Swift, no packages): windows for the coding in `src`, through `src/window`. It shares files with `ios`
+  and everything in `~/.coding` with the terminal: `docs/MACOS.md`. Tests: `mac/test.sh`.
 - How the apps look and behave, with sizes, icons and pictures: `design/README.md`. An app for another system follows it.
 - Remote control and updates give access to the whole computer. Before changing them read "Security, and what must stay
   true" in `docs/REMOTE.md`, and `docs/RELEASES.md`.

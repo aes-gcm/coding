@@ -89,7 +89,7 @@ struct Conversation: View {
             if talk.isNew, !talk.opening {
                 VStack(spacing: 18) {
                     Mark(size: 7).foregroundStyle(.tertiary)
-                    Text(ready ? "What should it do in \(folderName(talk.startFolder, home: host.home))?" : "One moment").font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Text(ready ? "What should it do in \(talk.startFolder == host.home ? "your home folder" : folderName(talk.startFolder, home: host.home))?" : "One moment").font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity).padding(.top, 150).padding(.horizontal, 30)
             }

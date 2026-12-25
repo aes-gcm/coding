@@ -28,7 +28,7 @@ struct SettingsWindow: View {
         @Bindable var center = center
         NavigationSplitView {
             List(SettingsPage.allCases, selection: Binding { center.page } set: { if let p = $0 { center.page = p } }) { p in Label(p.rawValue, systemImage: p.icon).tag(p) }
-                .listStyle(.sidebar).navigationSplitViewColumnWidth(200).toolbar(removing: .sidebarToggle)
+                .listStyle(.sidebar).toolbar(removing: .sidebarToggle).frame(minWidth: 190).navigationSplitViewColumnWidth(min: 200, ideal: 210, max: 280)
         } detail: {
             Group {
                 if center.host.phase == .ready {
@@ -288,7 +288,7 @@ private struct ServersPage: View {
                     TextField("Name", text: $name, prompt: Text("Chosen from the line above"))
                     Button("Add") { Task { await add() } }
                 }
-            } footer: { Note("A program that is started here, or an address such as https://mcp.example.com/mcp. Keys and headers: write them into settings.json (About, Open the file).") }
+            } footer: { Note("A program that is started here, or an address such as https://mcp.example.com/mcp. Keys and headers: write them into settings.json (About, Open settings.json).") }
         }
     }
 

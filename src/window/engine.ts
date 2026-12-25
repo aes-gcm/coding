@@ -77,7 +77,12 @@ export interface EngineOptions {
   updates?: Source;
   /** Tests leave the registry of the running app alone. */
   door?: boolean;
+  /** How long a session of a window may rest without being looked at. */
+  restMs?: number;
 }
+
+/** Every session is a process with some 100 MB. One that rests becomes a saved chat; the next message opens it again. */
+const REST_MS = 30 * 60_000;
 
 export class Engine {
   readonly hub: Hub;
@@ -95,15 +100,24 @@ export class Engine {
   private jobs = 0;
   private updated = '';
   private stopped = false;
+  private used = new Map<string, number>();
+  /** Sessions of windows that are at work. */
+  private working = new Set<string>();
 
   constructor(private o: EngineOptions) {
     this.hub = new Hub({
-      onSessions: () => this.soon('sessions', 60, () => this.o.send({ t: 'sessions', sessions: this.hub.sessions() })),
+      onSessions: () => {
+        for (const s of this.hub.sessions()) if (s.place === 'app' && s.busy) this.working.add(s.sid); else this.working.delete(s.sid);
+        this.soon('sessions', 60, () => this.o.send({ t: 'sessions', sessions: this.hub.sessions() }));
+      },
       onMessage: (sid, m) => {
         if (this.watched.has(sid)) this.o.send({ t: 's', sid, m });
       },
       onGone: (sid) => {
         this.watched.delete(sid);
+        // One that an engine before this one started: nobody else will say that it fell over.
+        const fell = this.working.delete(sid) && !this.closing.has(sid) && ![...this.children.values()].some((c) => c.sid === sid);
+        if (fell) this.o.send({ t: 'ended', sid, why: 'It ended while it was at work.' });
         this.o.send({ t: 'gone', sid });
       },
       onAttention: (a) => this.o.send({ t: 'attention', ...a }),
@@ -119,6 +133,8 @@ export class Engine {
     this.seenSettings = this.settingsFile();
     if (this.o.door !== false) this.ends.push(keepDoor(this.o.version, (r) => void this.asked(r)));
     this.watchFiles();
+    const rest = this.o.restMs ?? REST_MS;
+    this.timers.push(setInterval(() => void this.tidy(rest).catch(() => {}), Math.min(30_000, rest / 4)));
     this.ends.push(keepUpToDate({
       ...this.o.updates,
       proxy: this.o.updates?.proxy ?? loadConfig(paths.home).config.proxy,
@@ -321,6 +337,21 @@ export class Engine {
     this.closing.add(sid);
     await this.actions.close({ sid });
     return null;
+  }
+
+  /** End the sessions of windows that nobody has looked at for a while, and that have nothing left to do. */
+  private async tidy(rest: number): Promise<void> {
+    const now = Date.now();
+    for (const s of this.hub.sessions()) {
+      if (s.place !== 'app') continue;
+      const st = this.hub.snapshot(s.sid)?.state;
+      const busy = !st || st.busy || st.asks.length || st.queued.length || st.agents.length || st.shells || st.shell || this.watched.has(s.sid);
+      if (busy || !this.used.has(s.sid)) this.used.set(s.sid, now);
+      else if (now - this.used.get(s.sid)! > rest) {
+        this.used.delete(s.sid);
+        await this.close(s.sid);
+      }
+    }
   }
 
   /** The app is quit. `finish`: what is at work goes on, and ends by itself when it is done. */
