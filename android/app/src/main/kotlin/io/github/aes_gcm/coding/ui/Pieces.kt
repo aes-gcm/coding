@@ -64,10 +64,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Shape
@@ -122,6 +124,16 @@ private val MARK = listOf("..########..", ".##########.", "##.#......##", "##..#
 @Composable fun Modifier.floating(shape: Shape, color: Color = C.panel): Modifier = this
     .shadow(if (C.now.dark) 0.dp else 10.dp, shape, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
     .background(color, shape).border(0.5.dp, C.hairline, shape).clip(shape)
+
+/** What goes by under a bar at the bottom fades away behind it. */
+@Composable fun Modifier.fadeBehind(over: Dp): Modifier {
+    val paper = C.paper
+    return drawBehind {
+        val h = over.toPx()
+        drawRect(Brush.verticalGradient(0f to paper.copy(alpha = 0f), 0.6f to paper.copy(alpha = 0.86f), 1f to paper, endY = h), size = Size(size.width, h))
+        drawRect(paper, Offset(0f, h), Size(size.width, (size.height - h).coerceAtLeast(0f)))
+    }
+}
 
 /** A choice that is always in sight: everything side by side, all of the same width, and a knob under what is chosen. */
 @Composable fun <X> Choice(all: List<X>, chosen: X?, choose: (X) -> Unit, modifier: Modifier = Modifier, name: @Composable ColumnScope.(X, Boolean) -> Unit) {

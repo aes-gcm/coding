@@ -13,6 +13,8 @@
   `src/remote/api.ts`; a change there must not break apps that are installed already.
 - The Mac app is in `mac` (Swift, no packages): windows for the coding in `src`, through `src/window`. It shares files with `ios`
   and everything in `~/.coding` with the terminal: `docs/MACOS.md`. Tests: `mac/test.sh`.
+- The Android app is in `android` (Kotlin, Compose; llama.cpp as a library): `docs/ANDROID.md`. It follows the iPhone app, file by file.
+  What changes in one of them belongs into the other.
 - How the apps look and behave, with sizes, icons and pictures: `design/README.md`. An app for another system follows it.
 - Remote control and updates give access to the whole computer. Before changing them read "Security, and what must stay
   true" in `docs/REMOTE.md`, and `docs/RELEASES.md`.

@@ -144,6 +144,7 @@ sealed interface Route {
         Net.there = { net.activeNetwork != null }
         Search.source = { Browser.source(context, it) }
         chats.tools.calculate = { Browser.calculate(context, it) }
+        chats.mayReach = permits::network
         local.start()
         // Like other apps of its kind, it opens with a chat to begin. What was open before is one step back.
         scope.launch {
@@ -273,7 +274,7 @@ sealed interface Route {
 
     /** Link this phone to the computer that made `link`. */
     suspend fun link(link: Link): Boolean {
-        error = ""
+        error = if (vault == null) "The keys of this app cannot be read right now. Close the app and open it again." else ""
         val vault = vault ?: return false
         val site = link.site ?: hosts.firstOrNull()?.saved?.site
         if (site == null) {

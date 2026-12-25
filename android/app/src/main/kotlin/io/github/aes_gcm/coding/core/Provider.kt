@@ -23,7 +23,7 @@ data class Provider(
 ) {
     enum class Format { openai, anthropic }
 
-    val all: List<String> get() = own + models.filter { it !in own }
+    val all: List<String> get() = (own + models).distinct()
 
     /** The same one when it was there already. */
     fun with(model: String): Provider {
@@ -238,7 +238,7 @@ data class Provider(
     suspend fun ask(): List<String> = Http.keyed.ask(request("models")) { r ->
         check(r)
         val j = Json.orNull(r.body.string()) ?: Json.Null
-        val ids = (j["data"].array.ifEmpty { j["models"].array }).mapNotNull { (it["id"].string ?: it["name"].string)?.removePrefix("models/") }
+        val ids = (j["data"].array.ifEmpty { j["models"].array }).mapNotNull { (it["id"].string ?: it["name"].string)?.removePrefix("models/") }.distinct()
         ids.ifEmpty { throw Failure("The service did not say which models it has.") }
     }
 

@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
@@ -186,13 +187,21 @@ interface OnPhone {
     private val folder = File(files, "Chats")
     private val settings = File(files, "services.sealed")
 
+    /** Asked before a service is used: from Android 17 on the own network needs the permission of the user. */
+    var mayReach: suspend (String) -> Boolean = { true }
+
     init { tools.changed = { if (loaded) saveSettings() } }
 
     /** Read the services, and what was said before. A chat that cannot be read is left alone. */
     suspend fun load() {
         val s = withContext(Dispatchers.IO) {
-            if (settings.exists() && !seal.there) settings.renameTo(File(settings.path + ".lost"))
-            if (settings.exists()) Json.parse(seal.open(settings.readBytes()).decodeToString()) else null
+            // The Keystore may be busy for a moment. What can never be opened again is put aside, and the chats are there all the same.
+            for (i in 0 until 4) {
+                if (!settings.exists()) break
+                try { if (seal.there) return@withContext Json.parse(seal.open(settings.readBytes()).decodeToString()) } catch (_: Exception) {}
+                if (i < 3) delay(300) else settings.renameTo(File(settings.path + ".lost"))
+            }
+            null
         }
         if (s != null) take(s)
         loaded = true
@@ -454,6 +463,7 @@ interface OnPhone {
     }
 
     private suspend fun write(answer: Message, c: Chat, p: Provider, model: String, turns: List<Said>) {
+        if (!p.onPhone && !mayReach(p.address)) throw Failure("${p.name} is in your own network, and coding is not allowed to use it. Allow it: Settings of Android, Apps, coding, Permissions, Nearby devices.")
         val level = if (p.onPhone) thinkingHere else thinking
         val key = "${p.id} $model ${level == Provider.Thinking.off}"
         var order = if (p.onPhone) listOf(Provider.Way.plain) else p.ways(level)

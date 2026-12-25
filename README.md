@@ -76,7 +76,7 @@ computer; Cloudflare passes it on and cannot read it. The page lives at a secret
 you list, and looks empty to everyone else. [How it works](docs/REMOTE.md).
 
 There is also a native iPhone app, which chats with a model of your own choice as well. It is not in the App Store: you
-build it and sign it yourself. [The iPhone app](docs/IPHONE.md).
+build it and sign it yourself. [The iPhone app](docs/IPHONE.md). And [an Android app](docs/ANDROID.md), which does the same.
 
 ## Updates
 
@@ -105,7 +105,7 @@ npm link           # puts this clone's coding on the PATH
 npm test
 ```
 
-[Windows](docs/WINDOWS.md) · [Mac app](docs/MACOS.md) · [Remote control](docs/REMOTE.md) · [iPhone app](docs/IPHONE.md) · [Releases](docs/RELEASES.md)
+[Windows](docs/WINDOWS.md) · [Mac app](docs/MACOS.md) · [Remote control](docs/REMOTE.md) · [iPhone app](docs/IPHONE.md) · [Android app](docs/ANDROID.md) · [Releases](docs/RELEASES.md)
 
 ## License
 

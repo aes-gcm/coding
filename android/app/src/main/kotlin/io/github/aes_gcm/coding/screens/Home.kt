@@ -58,7 +58,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -99,7 +98,7 @@ import kotlinx.coroutines.launch
     val phone = LocalPhone.current
     val chat = phone.half == Half.chat
     val ready = if (chat) phone.chats.sources.isNotEmpty() else phone.here?.phase == Host.Phase.Ready
-    Box(modifier.fillMaxWidth().background(Brush.verticalGradient(0f to C.paper.copy(alpha = 0f), 0.45f to C.paper.copy(alpha = 0.88f), 1f to C.paper)).navigationBarsPadding().imePadding().padding(16.dp, 22.dp, 16.dp, 10.dp), Alignment.Center) {
+    Box(modifier.fillMaxWidth().fadeBehind(64.dp).navigationBarsPadding().imePadding().padding(16.dp, 22.dp, 16.dp, 10.dp), Alignment.Center) {
         AnimatedContent(searching, transitionSpec = { fadeIn(smooth(0.25)) togetherWith fadeOut(smooth(0.25)) }, label = "bar") { on ->
             Row(Modifier.widthIn(max = 760.dp).fillMaxWidth().height(50.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                 if (on) {

@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -195,7 +196,7 @@ class Tuning(val model: String, val effort: String = "", /** A word of the servi
 @Composable private fun TuningChip(t: Tuning, enabled: Boolean) {
     var open by remember { mutableStateOf(false) }
     Box {
-        Row(Modifier.clip(CircleShape).background(C.ink.copy(alpha = 0.07f)).clickable(enabled, role = Role.DropdownList) { open = true }.height(34.dp).padding(start = 12.dp, end = 8.dp).semantics { contentDescription = "Model and effort" }, Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
+        Row(Modifier.clip(CircleShape).background(C.ink.copy(alpha = 0.07f)).clickable(enabled, role = Role.DropdownList) { open = true }.heightIn(min = 34.dp).padding(start = 12.dp, end = 8.dp).semantics { contentDescription = "Model and effort" }, Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
             AnimatedContent(t.model.ifEmpty { "Choose a model" }, Modifier.weight(1f, false), { fadeIn(smooth(0.25)) togetherWith fadeOut(smooth(0.25)) }, label = "model") { Text(it, style = T.footnote.medium, maxLines = 1, overflow = TextOverflow.MiddleEllipsis) }
             if (t.efforts.isNotEmpty()) Crossfade(t.efforts.find { it.first == t.effort }?.second ?: "Effort", animationSpec = smooth(0.25), label = "effort") { Text(it, color = C.secondary, style = T.footnote, maxLines = 1) }
             Icon(R.drawable.ic_keyboard_arrow_down, 16.dp, C.secondary)
@@ -320,7 +321,7 @@ class Tuning(val model: String, val effort: String = "", /** A word of the servi
                 left()
                 Box(Modifier.weight(1f)) {
                     AnimatedContent(draws?.first == true, transitionSpec = { fadeIn(smooth(0.25)) togetherWith fadeOut(smooth(0.25)) }, label = "drawing") { on ->
-                        if (on) Row(Modifier.clip(CircleShape).background(C.ink).clickable(onClickLabel = "Stop making a picture") { draws?.second?.invoke(false) }.height(34.dp).padding(horizontal = 13.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                        if (on) Row(Modifier.clip(CircleShape).background(C.ink).clickable(onClickLabel = "Stop making a picture") { draws?.second?.invoke(false) }.heightIn(min = 34.dp).padding(horizontal = 13.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
                             Icon(R.drawable.ic_brush_fill, 16.dp, C.paper)
                             Text("Picture", color = C.paper, style = T.footnote.semi)
                             Icon(R.drawable.ic_close, 14.dp, C.paper.copy(alpha = 0.7f))

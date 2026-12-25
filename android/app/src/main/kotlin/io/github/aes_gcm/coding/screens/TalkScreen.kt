@@ -288,7 +288,7 @@ private enum class Panel { Folder, Model, New, Session, SessionModel }
     SheetHead("Model", close = { hand.close() })
     if (models == null) return@Sheet Box(Modifier.fillMaxWidth().padding(60.dp), Alignment.Center) { Spinner(28.dp) }
     SearchField(query, "Search models") { query = it }
-    val groups = models.filter { query.isBlank() || it.name.contains(query.trim(), true) || it.id.contains(query.trim(), true) }.groupBy { it.group }
+    val groups = models.distinctBy { it.id }.filter { query.isBlank() || it.name.contains(query.trim(), true) || it.id.contains(query.trim(), true) }.groupBy { it.group }
     LazyColumn(Modifier.fillMaxSize().navigationBarsPadding()) {
         for ((g, all) in groups) {
             if (g.isNotEmpty()) item("group $g") { ListHead(g) }

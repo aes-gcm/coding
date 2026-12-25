@@ -20,19 +20,23 @@ class Work : Service() {
         m.createNotificationChannel(NotificationChannel("work", "While it works", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         startForeground(1, Notification.Builder(this, "work").setSmallIcon(R.drawable.icon_small).setContentTitle(i?.getStringExtra("what") ?: "Working").setContentIntent(open).setOngoing(true).build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        // Begun anew by Android without the app: there is nothing to go on with.
-        if (i == null) stopSelf()
+        // Nothing is left to do; or Android has begun it anew without the app. Only after the line above: a service that was asked to
+        // show itself and is stopped before it did ends the whole app.
+        if (i == null || i.getStringExtra("what") == null) stopSelf()
         return START_NOT_STICKY
     }
 
     /** Android allows only some hours a day of it. What was fetched is kept, and goes on when the app is open. */
     override fun onTimeout(startId: Int, type: Int) = stopSelf()
+    override fun onDestroy() { last = null }
 
     companion object {
+        private var last: String? = null
+
         fun set(c: Context, what: String?) {
-            val i = Intent(c, Work::class.java)
+            if (what == last) return
             // Not allowed from everywhere: then it goes on for as long as Android lets it.
-            try { if (what == null) c.stopService(i) else c.startForegroundService(i.putExtra("what", what)) } catch (_: IllegalStateException) {}
+            try { c.startForegroundService(Intent(c, Work::class.java).putExtra("what", what)); last = what } catch (_: IllegalStateException) {}
         }
     }
 }

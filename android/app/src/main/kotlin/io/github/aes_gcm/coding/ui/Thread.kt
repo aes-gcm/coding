@@ -12,7 +12,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,7 +54,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -139,12 +137,19 @@ import kotlin.math.exp
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().pointerInput(Unit) {
             // A tap anywhere puts the keyboard away, also on something that does something else as well.
-            awaitEachGesture { awaitFirstDown(false, PointerEventPass.Initial); if (waitForUpOrCancellation(PointerEventPass.Final) != null) focus.clearFocus() }
+            awaitEachGesture {
+                val down = awaitFirstDown(false, PointerEventPass.Initial)
+                do {
+                    val c = awaitPointerEvent(PointerEventPass.Final).changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+                    if ((c.position - down.position).getDistance() > viewConfiguration.touchSlop || c.uptimeMillis - down.uptimeMillis > viewConfiguration.longPressTimeoutMillis) return@awaitEachGesture
+                } while (c.pressed)
+                focus.clearFocus()
+            }
         }) {
             LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(top = 12.dp, bottom = with(density) { under.toDp() } + 16.dp), verticalArrangement = Arrangement.spacedBy(18.dp), horizontalAlignment = Alignment.CenterHorizontally, content = content)
         }
         Box(Modifier.fillMaxSize(), Alignment.BottomCenter) {
-            Column(Modifier.fillMaxWidth().onSizeChanged { under = it.height }.background(Brush.verticalGradient(0f to C.paper.copy(alpha = 0f), 0.35f to C.paper.copy(alpha = 0.85f), 1f to C.paper)).navigationBarsPadding().imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.fillMaxWidth().onSizeChanged { under = it.height }.fadeBehind(44.dp).navigationBarsPadding().imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.widthIn(max = 760.dp).fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().pointerInput(Unit) { awaitEachGesture { awaitFirstDown(false).consume() } }, content = dock)
                     androidx.compose.animation.AnimatedVisibility(far && !k.atEnd, Modifier.align(Alignment.TopEnd).padding(end = 14.dp).offsetUp(), fadeIn(smooth()) + scaleIn(smooth(), 0.7f), fadeOut(smooth()) + scaleOut(smooth(), 0.7f)) { RoundButton(R.drawable.ic_arrow_downward, "To the end") { scope.launch { k.atEnd = true } } }
