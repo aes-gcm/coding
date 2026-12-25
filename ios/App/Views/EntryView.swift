@@ -51,10 +51,10 @@ private struct UserEntry: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
             if !item.mine { Text("From another session").font(.footnote).foregroundStyle(.secondary) }
-            Bubble(text: detail?.text ?? item.text, images: detail?.images.compactMap(UIImage.init) ?? []).copyable(detail?.text ?? item.text)
+            Bubble(text: detail?.text ?? item.text, images: detail?.images.compactMap { UIImage(data: $0) } ?? []).copyable(detail?.text ?? item.text, message: item.message)
             if detail == nil, item.images > 0 || item.more {
                 Button(item.images == 0 ? "Show all" : item.images == 1 ? "Show the picture" : "Show \(item.images) pictures") { Task { detail = await Phone.shared.attempt { try await talk.detail(item.id) } } }
-                    .font(.subheadline.weight(.semibold)).buttonStyle(.plain).frame(minHeight: 32)
+                    .font(.subheadline.weight(.semibold)).buttonStyle(.plain).frame(minHeight: 32).hovers(.dim)
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)

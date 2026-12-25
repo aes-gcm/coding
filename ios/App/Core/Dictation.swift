@@ -17,12 +17,20 @@ nonisolated final class PhoneMicrophone: Microphone {
     @MainActor init() {}
 
     @MainActor func open(_ onPiece: @escaping @MainActor (Data, Double) -> Void, onEnd: @escaping @MainActor () -> Void) async throws {
+        #if os(macOS)
+        guard await AVAudioApplication.requestRecordPermission() else { throw Failure("The microphone is not allowed. Allow it for coding: System Settings, Privacy & Security, Microphone.") }
+        #else
         guard await AVAudioApplication.requestRecordPermission() else { throw Failure("The microphone is not allowed. Allow it for coding in the settings of this phone.") }
+        #endif
         guard !closed else { return }
-        let s = AVAudioSession.sharedInstance()
         do {
+            #if os(macOS)
+            Inputs.use(Phone.shared.microphone, for: engine)
+            #else
+            let s = AVAudioSession.sharedInstance()
             try s.setCategory(.record, mode: .default, options: [.allowBluetoothHFP])
             try s.setActive(true)
+            #endif
             let format = engine.inputNode.outputFormat(forBus: 0)
             guard format.sampleRate > 0, let resampler = Resampler(from: format) else { throw Failure("") }
             let (pieces, out) = AsyncStream.makeStream(of: (Data, Double).self)
@@ -37,7 +45,12 @@ nonisolated final class PhoneMicrophone: Microphone {
         // A call, or another app that takes the microphone; other headphones change what the engine was made for.
         watcher = Task {
             await withTaskGroup { g in
-                for n in [AVAudioSession.interruptionNotification, .AVAudioEngineConfigurationChange] {
+                #if os(macOS)
+                let changes: [Notification.Name] = [.AVAudioEngineConfigurationChange]
+                #else
+                let changes: [Notification.Name] = [AVAudioSession.interruptionNotification, .AVAudioEngineConfigurationChange]
+                #endif
+                for n in changes {
                     g.addTask { for await _ in NotificationCenter.default.notifications(named: n).map({ _ in () }) { return } }
                 }
                 await g.next()
@@ -60,7 +73,9 @@ nonisolated final class PhoneMicrophone: Microphone {
         watcher?.cancel()
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
+        #if os(iOS)
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        #endif
     }
 }
 

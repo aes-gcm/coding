@@ -1,9 +1,15 @@
 // Small pieces used on several screens. Black and white, as in the terminal; colour is only for what went well or wrong.
 import SwiftUI
+#if os(iOS)
 import UIKit
+#endif
 
 nonisolated extension Color {
+    #if os(macOS)
+    private static func pair(_ light: UIColor, _ dark: UIColor) -> Color { Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light }) }
+    #else
     private static func pair(_ light: UIColor, _ dark: UIColor) -> Color { Color(UIColor { $0.userInterfaceStyle == .dark ? dark : light }) }
+    #endif
     static let paper = pair(.white, .black)
     static let ink = pair(.black, .white)
     static let card = pair(UIColor(white: 0.955, alpha: 1), UIColor(white: 0.085, alpha: 1))
@@ -70,19 +76,25 @@ struct Choice<ID: Hashable, Name: View>: View {
 /// The one thing to do on a screen.
 struct MainButton: ButtonStyle {
     var quiet = false
+    #if os(macOS)
+    private static let (high, above): (CGFloat, CGFloat) = (36, 7)
+    #else
+    private static let (high, above): (CGFloat, CGFloat) = (50, 12)
+    #endif
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration c: Configuration) -> some View {
         c.label
             .font(.body.weight(.semibold))
             .multilineTextAlignment(.center)
-            .padding(.horizontal, 20).padding(.vertical, 12)
-            .frame(maxWidth: .infinity, minHeight: 50)
+            .padding(.horizontal, 20).padding(.vertical, Self.above)
+            .frame(maxWidth: .infinity, minHeight: Self.high)
             .foregroundStyle(quiet ? Color.ink : .paper)
             .background(quiet ? AnyShapeStyle(Color.ink.opacity(0.09)) : AnyShapeStyle(Color.ink), in: .capsule)
             .opacity(enabled ? 1 : 0.35)
             .scaleEffect(c.isPressed ? 0.98 : 1)
             .animation(.snappy(duration: 0.15), value: c.isPressed)
             .contentShape(.capsule)
+            .hovers(.dim)
     }
 }
 
@@ -106,6 +118,7 @@ struct Notice<Actions: View>: View {
     }
 }
 
+#if os(iOS)
 /// Why a computer shows nothing, and what helps.
 struct Away: View {
     @Environment(Phone.self) private var phone
@@ -129,6 +142,15 @@ struct Away: View {
         }
     }
 }
+#endif
+
+/// What shows that something can be pressed, where there is a pointer.
+enum Hover { case plate, dim, ink }
+#if os(iOS)
+extension View {
+    func hovers(_: Hover = .plate) -> some View { self }
+}
+#endif
 
 /// Text that is code: it wraps, so that all of it can be read, and can be copied.
 struct Code: View {
@@ -146,7 +168,7 @@ struct Code: View {
                 if copies {
                     Button("Copy", systemImage: "square.on.square") { copy(text) }
                         .labelStyle(.iconOnly).font(.footnote).foregroundStyle(.secondary)
-                        .frame(width: 42, height: 42).contentShape(.rect)
+                        .frame(width: 42, height: 42).contentShape(.rect).hovers()
                 }
             }
     }
@@ -214,7 +236,12 @@ extension View {
 }
 
 func copy(_ text: String) {
+    #if os(macOS)
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(text, forType: .string)
+    #else
     UIPasteboard.general.string = text
+    #endif
     Phone.shared.say("Copied")
 }
 
@@ -235,7 +262,9 @@ struct Pictures: View {
                 Button { shown = Shown(id: n, image: i) } label: {
                     Image(uiImage: i).resizable().scaledToFit()
                         .clipShape(round).overlay { round.strokeBorder(Color.hairline, lineWidth: 0.5) }
+                        #if os(iOS)
                         .matchedTransitionSource(id: n, in: place) { $0.clipShape(round) }
+                        #endif
                 }
                 .buttonStyle(.plain).accessibilityLabel("Picture")
                 .overlay(alignment: .bottomTrailing) {
@@ -250,11 +279,16 @@ struct Pictures: View {
                 .frame(maxWidth: large ? .infinity : 260, maxHeight: large ? 600 : 280, alignment: trailing ? .trailing : .leading)
             }
         }
+        #if os(macOS)
+        .onChange(of: shown?.id) { if let s = shown { Phone.shared.look(at: s.image); shown = nil } }
+        #else
         // It grows out of its place, and goes back there when it is drawn down.
         .fullScreenCover(item: $shown) { s in Viewer(image: s.image).navigationTransition(.zoom(sourceID: s.id, in: place)) }
+        #endif
     }
 }
 
+#if os(iOS)
 /// One picture on the whole screen: two fingers or two taps bring it nearer, one tap hides everything else.
 private struct Viewer: View {
     let image: UIImage
@@ -355,3 +389,4 @@ final class Keepsake: NSObject {
     static func save(_ i: UIImage) { UIImageWriteToSavedPhotosAlbum(i, one, #selector(done), nil) }
     @objc private func done(_: UIImage, error: (any Error)?, context _: UnsafeRawPointer) { Phone.shared.say(error == nil ? "Saved to Photos" : "Not saved. Allow it: Settings of iOS, Apps, coding, Photos.") }
 }
+#endif

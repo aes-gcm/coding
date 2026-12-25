@@ -27,6 +27,7 @@ import { readHistory } from '../store/history.js';
 import { listLive, stopSession } from '../store/live.js';
 import { readRun, runFiles, type RunEvent } from '../store/runs.js';
 import { FileIndex } from '../tui/files.js';
+import { ripgrep } from '../tools/search.js';
 import { McpManager } from '../mcp/manager.js';
 import { serverFrom } from '../mcp/add.js';
 import { searchKey, SearchKeyError, serperAccount } from '../tools/web.js';
@@ -768,6 +769,15 @@ export class Engine {
 
     // This installation
     about: () => ({ version: this.o.version, newest: newest(this.o.version).version, updated: this.updated, command: command() }),
+    doctor: async () => {
+      await this.o.ready;
+      const git = await this.git(homedir(), '--version').catch(() => '');
+      return [
+        { name: 'Node.js', ok: true, about: process.versions.node },
+        { name: 'git', ok: !!git, about: git.trim().replace(/^git version /, '') || 'Not found. In a terminal: xcode-select --install' },
+        { name: 'ripgrep', ok: !!ripgrep(), about: ripgrep() ? 'Found' : 'Not found: searching in files is slower. brew install ripgrep' },
+      ];
+    },
     addCommand: () => this.job(async () => {
       const r = await addCommand(this.o.version);
       return r.profile ? `Open a new terminal and write: coding` : `It is there: write coding in a terminal.`;

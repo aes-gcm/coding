@@ -21,12 +21,6 @@ nonisolated struct SavedHost: Codable, Equatable, Sendable {
     var label: String?
 }
 
-nonisolated struct Failure: LocalizedError {
-    let text: String
-    init(_ text: String) { self.text = text }
-    var errorDescription: String? { text }
-}
-
 final class Vault {
     private nonisolated struct Contents: Codable {
         var device: Data

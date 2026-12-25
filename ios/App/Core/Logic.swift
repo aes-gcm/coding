@@ -4,6 +4,7 @@ import Foundation
 
 nonisolated struct ComputerStatus: Equatable { var text: String, needs = 0, on = false }
 
+#if os(iOS)
 extension Host {
     /// A few words, always of the same kind and in the same place, so that nothing moves when they change.
     var status: ComputerStatus {
@@ -24,6 +25,7 @@ extension Host {
         return .init(text: text, needs: needs, on: true)
     }
 }
+#endif
 
 nonisolated struct Day: Identifiable, Equatable {
     let id: String

@@ -54,7 +54,7 @@ struct AskCard: View {
             Button("Allow") { say(["action": "allow"]) }.buttonStyle(MainButton())
         }
         Button("Always allow \(p.always.replacingOccurrences(of: "`", with: "")) in this session") { say(["action": "allow_always"]) }
-            .font(.subheadline).foregroundStyle(.secondary).buttonStyle(.plain).frame(maxWidth: .infinity, minHeight: 34)
+            .font(.subheadline).foregroundStyle(.secondary).buttonStyle(.plain).frame(maxWidth: .infinity, minHeight: 34).hovers(.ink)
     }
 
     @ViewBuilder private func plan(_ p: String) -> some View {
@@ -134,7 +134,7 @@ private struct Questions: View {
                         }
                         .multilineTextAlignment(.leading)
                         .padding(.horizontal, 14).padding(.vertical, 11).frame(maxWidth: .infinity, minHeight: 48)
-                        .background(Color.ink.opacity(on ? 0.16 : 0.08), in: .rect(cornerRadius: 16)).contentShape(.rect)
+                        .background(Color.ink.opacity(on ? 0.16 : 0.08), in: .rect(cornerRadius: 16)).contentShape(.rect).hovers(.dim)
                     }
                     .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
                 }
@@ -143,11 +143,11 @@ private struct Questions: View {
                         other[i] = v
                         if !v.isEmpty, !q.multi { picked[i] = [] }
                     })
-                    .padding(.horizontal, 14).frame(minHeight: 46).background(Color.ink.opacity(0.05), in: .rect(cornerRadius: 16))
+                    .textFieldStyle(.plain).padding(.horizontal, 14).frame(minHeight: 46).background(Color.ink.opacity(0.05), in: .rect(cornerRadius: 16))
                 }
             }
         }
         if !single { Button("Answer", action: send).buttonStyle(MainButton()).disabled(questions.indices.contains { value($0).isEmpty }) }
-        Button("Dismiss") { say(["answers": nil]) }.font(.subheadline).foregroundStyle(.secondary).buttonStyle(.plain).frame(maxWidth: .infinity, minHeight: 34)
+        Button("Dismiss") { say(["answers": nil]) }.font(.subheadline).foregroundStyle(.secondary).buttonStyle(.plain).frame(maxWidth: .infinity, minHeight: 34).hovers(.ink)
     }
 }

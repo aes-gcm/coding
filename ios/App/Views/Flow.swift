@@ -126,7 +126,9 @@ struct Going: View {
     var body: some View { Text(what).font(.subheadline.weight(.medium)).foregroundStyle(.secondary).modifier(Shimmer()).contentTransition(.opacity).animation(.smooth, value: what).frame(minHeight: 26) }
 }
 
+#if os(iOS)
 extension View {
     /// Puts the keyboard away.
     func hideKeyboard() { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
 }
+#endif

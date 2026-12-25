@@ -24,9 +24,11 @@ struct Thread<Content: View, Dock: View>: View {
                 .padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 16)
                 .frame(maxWidth: 760).frame(maxWidth: .infinity)
         }
+        #if os(iOS)
         // A tap anywhere puts the keyboard away: under a short conversation too, and on something that does something else as well.
         .contentShape(.rect)
         .simultaneousGesture(TapGesture().onEnded { hideKeyboard() })
+        #endif
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .defaultScrollAnchor(.top, for: .alignment)
         .scrollDismissesKeyboard(.interactively)
@@ -54,7 +56,11 @@ struct Thread<Content: View, Dock: View>: View {
             .animation(.smooth(duration: 0.3), value: far && !keeper.atEnd)
             .padding(.trailing, 14).padding(.bottom, 8)
         }
+        #if os(macOS)
+        .safeAreaBar(edge: .bottom, spacing: 0) { dock.frame(maxWidth: 760 + 24).frame(maxWidth: .infinity) }
+        #else
         .safeAreaBar(edge: .bottom, spacing: 0) { dock }
+        #endif
     }
 
     private func more() {
@@ -73,8 +79,8 @@ struct Thread<Content: View, Dock: View>: View {
 @Observable final class Keeper {
     /// The reader is at the end, and wants to stay there.
     private(set) var atEnd = true
-    @ObservationIgnored private weak var list: UIScrollView?
-    @ObservationIgnored private var watcher: NSKeyValueObservation?
+    @ObservationIgnored private weak var list: ScrollArea?
+    @ObservationIgnored private var watcher: ScrollWatcher?
     @ObservationIgnored private var height: CGFloat?
     @ObservationIgnored private var link: CADisplayLink?
     @ObservationIgnored private var last: CFTimeInterval = 0
@@ -83,21 +89,33 @@ struct Thread<Content: View, Dock: View>: View {
 
     var view: some View { Finder { [weak self] in self?.found($0) } }
 
-    func hold() { if !atEnd { height = list?.contentSize.height } }
+    func hold() { if !atEnd { height = list?.whole } }
 
-    private func found(_ l: UIScrollView?) {
+    private func found(_ l: ScrollArea?) {
         guard l !== list else { return }
         list = l
         born = .now
+        #if os(macOS)
+        watcher = l.map { ScrollWatcher($0, grown: { [weak self] in if let l = self?.list { self?.grown(l) } }, scrolled: { [weak self] in self?.scrolled() }) }
+        #else
         watcher = l?.observe(\.contentSize) { [weak self] l, _ in MainActor.assumeIsolated { self?.grown(l) } }
+        #endif
     }
 
-    private func grown(_ l: UIScrollView) {
-        if let had = height, l.contentSize.height > had {
+    private func grown(_ l: ScrollArea) {
+        if let had = height, l.whole > had {
             height = nil
-            l.contentOffset.y += l.contentSize.height - had
+            l.top += l.whole - had
         } else { follow() }
     }
+
+    #if os(macOS)
+    /// A wheel has no finger that goes down and up.
+    private func scrolled() {
+        let now = gap < 40
+        if now != atEnd { atEnd = now }
+    }
+    #endif
 
     func finger(_ down: Bool, resting: Bool) {
         // Only the reader goes up.
@@ -113,14 +131,13 @@ struct Thread<Content: View, Dock: View>: View {
     /// How far below the screen the end is.
     private var gap: CGFloat {
         guard let l = list else { return 0 }
-        let inset = l.adjustedContentInset
-        return max(-inset.top, l.contentSize.height + inset.bottom - l.bounds.height) - l.contentOffset.y
+        return max(-l.above, l.whole + l.below - l.bounds.height) - l.top
     }
 
     func follow() {
         guard atEnd, link == nil, let l = list, abs(gap) > 0.5 else { return }
-        if Date.now.timeIntervalSince(born) < 0.4 || UIAccessibility.isReduceMotionEnabled { return l.contentOffset.y += gap }
-        let d = CADisplayLink(target: Beat { [weak self] in self?.step($0) }, selector: #selector(Beat.beat))
+        if Date.now.timeIntervalSince(born) < 0.4 || l.still { return l.top += gap }
+        let d = l.beats(Beat { [weak self] in self?.step($0) }, #selector(Beat.beat))
         d.preferredFrameRateRange = .init(minimum: 60, maximum: 120, preferred: 120)
         d.add(to: .main, forMode: .common)
         (link, last) = (d, CACurrentMediaTime())
@@ -129,16 +146,16 @@ struct Thread<Content: View, Dock: View>: View {
     private func step(_ d: CADisplayLink) {
         let now = CACurrentMediaTime()
         defer { last = now }
-        guard atEnd, let l = list, !l.isTracking, !l.isDecelerating, abs(gap) > 0.5 else {
+        guard atEnd, let l = list, !l.held, abs(gap) > 0.5 else {
             d.invalidate()
             link = nil
             return
         }
         // From far away only the last part of the way is worth seeing.
-        if gap > l.bounds.height { l.contentOffset.y += gap - l.bounds.height * 0.6 }
+        if gap > l.bounds.height { l.top += gap - l.bounds.height * 0.6 }
         // The same way in the same time, however many pictures a second there are.
-        l.contentOffset.y += gap * (1 - exp(-min(0.05, now - last) * 11))
-        if abs(gap) < 1 { l.contentOffset.y += gap }
+        l.top += gap * (1 - exp(-min(0.05, now - last) * 11))
+        if abs(gap) < 1 { l.top += gap }
     }
 
     private final class Beat: NSObject {
@@ -147,6 +164,9 @@ struct Thread<Content: View, Dock: View>: View {
         @objc func beat(_ d: CADisplayLink) { on(d) }
     }
 
+    #if os(macOS)
+    private typealias Finder = ScrollFinder
+    #else
     private struct Finder: UIViewRepresentable {
         let found: (UIScrollView?) -> Void
         func makeUIView(context: Context) -> Probe { Probe(found) }
@@ -167,7 +187,26 @@ struct Thread<Content: View, Dock: View>: View {
             }
         }
     }
+    #endif
 }
+
+#if os(iOS)
+typealias ScrollArea = UIScrollView
+typealias ScrollWatcher = NSKeyValueObservation
+
+/// What `Keeper` has to know of a list that scrolls. The Mac has its own words for it.
+extension UIScrollView {
+    var whole: CGFloat { contentSize.height }
+    var top: CGFloat { get { contentOffset.y } set { contentOffset.y = newValue } }
+    var above: CGFloat { adjustedContentInset.top }
+    var below: CGFloat { adjustedContentInset.bottom }
+    /// Under a finger, or still running after it.
+    var held: Bool { isTracking || isDecelerating }
+    /// Nothing shall move by itself.
+    var still: Bool { UIAccessibility.isReduceMotionEnabled }
+    func beats(_ target: NSObject, _ s: Selector) -> CADisplayLink { CADisplayLink(target: target, selector: s) }
+}
+#endif
 
 /// What the user wrote.
 struct Bubble: View {
@@ -203,7 +242,7 @@ struct Queued: View {
         VStack(alignment: .trailing, spacing: 8) {
             Button(action: now) {
                 Label("Interrupt and send now", systemImage: "arrow.up")
-                    .font(.footnote.weight(.semibold)).padding(.horizontal, 14).frame(minHeight: 38).contentShape(.capsule)
+                    .font(.footnote.weight(.semibold)).padding(.horizontal, 14).frame(minHeight: 38).contentShape(.capsule).hovers(.dim)
             }
             .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule)
             // Not more than fits above a keyboard.
@@ -228,6 +267,7 @@ struct Queued: View {
     }
 }
 
+#if os(iOS)
 /// A text to select parts of; a finger on a message offers it.
 struct SelectText: View {
     let text: String
@@ -256,6 +296,8 @@ struct SelectText: View {
 
 private struct Copying: ViewModifier {
     let text: String
+    /// Only for the Mac, where one can go back to it.
+    let message: String?
     @State var selecting = false
     func body(content: Content) -> some View {
         content
@@ -268,5 +310,6 @@ private struct Copying: ViewModifier {
 }
 
 extension View {
-    func copyable(_ text: String) -> some View { modifier(Copying(text: text)) }
+    func copyable(_ text: String, message: String? = nil) -> some View { modifier(Copying(text: text, message: message)) }
 }
+#endif

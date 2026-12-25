@@ -119,7 +119,7 @@ struct StepsLine: View {
         let now = live ? entries.last { $0.item.going } : nil
         let done = entries.filter { $0.id != now?.id }
         VStack(alignment: .leading, spacing: 10) {
-            if !done.isEmpty { Button(action: open) { summary(done) }.buttonStyle(.plain).transition(.opacity) }
+            if !done.isEmpty { Button(action: open) { summary(done) }.buttonStyle(.plain).hovers(.ink).transition(.opacity) }
             if let now {
                 if now.kind == .thinking {
                     ThinkingView(text: now.item.text, since: now.item.date).id(now.id).transition(.opacity.animation(.easeOut(duration: 0.15)))
@@ -135,7 +135,7 @@ struct StepsLine: View {
                         }
                         .font(.callout).foregroundStyle(.secondary).frame(minHeight: 28).contentShape(.rect)
                     }
-                    .buttonStyle(.plain).id(now.id).transition(.opacity.animation(.easeOut(duration: 0.15)))
+                    .buttonStyle(.plain).hovers(.ink).id(now.id).transition(.opacity.animation(.easeOut(duration: 0.15)))
                 }
             }
         }
@@ -185,6 +185,7 @@ struct Changed: View {
 
 // ---- the panel ------------------------------------------------------------------------------------------
 
+#if os(iOS)
 struct StepsSheet: View {
     @Environment(\.dismiss) private var dismiss
     let talk: Talk
@@ -228,8 +229,10 @@ struct StepsSheet: View {
     }
 }
 
+#endif
+
 /// A step in the list, joined to the next one by a line.
-private struct StepRow: View {
+struct StepRow: View {
     let entry: Entry
     let last: Bool
 
@@ -259,7 +262,7 @@ private struct StepRow: View {
 }
 
 /// Everything about one step: what it was, on what, and what came of it.
-private struct StepDetail: View {
+struct StepDetail: View {
     let entry: Entry
     let talk: Talk
     @State var detail: Detail?
@@ -270,6 +273,9 @@ private struct StepDetail: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 if let d = detail?.about, !d.isEmpty { Text(d).font(.body) }
+                #if os(macOS)
+                if let tool, let f = detail?.file ?? tool.preview?.path { FileLine(path: f, in: talk.folder, kind: tool.kind) }
+                #endif
                 if let tool { of(tool) } else { Text(verbatim: (detail?.text ?? i.text).trimmingCharacters(in: .whitespacesAndNewlines)).lineSpacing(3).textSelection(.enabled) }
                 if !asked, !i.going { ProgressView().frame(maxWidth: .infinity) }
             }
@@ -277,7 +283,9 @@ private struct StepDetail: View {
             .padding(.horizontal, 20).padding(.vertical, 12)
             .animation(.smooth(duration: 0.25), value: asked)
         }
+        #if os(iOS)
         .navigationTitle(tool?.name ?? StepsLine.thought([entry])).navigationBarTitleDisplayMode(.inline)
+        #endif
         .task(id: i.going) {
             guard !i.going else { return }
             if let d = await Phone.shared.attempt({ try await talk.detail(entry.id) }) { detail = d }
@@ -294,7 +302,7 @@ private struct StepDetail: View {
                 DiffView(diff: d)
             }
         } else if let o = detail?.text ?? (t.running ? t.progress : t.preview?.text), !o.isEmpty { Part(name: t.failed ? "What went wrong" : t.running ? "Output so far" : "Output", text: o) } else if asked { Text(t.summary ?? "No output").font(.subheadline).foregroundStyle(.secondary) }
-        if let i = detail?.images, !i.isEmpty { Pictures(images: i.compactMap(UIImage.init)) }
+        if let i = detail?.images, !i.isEmpty { Pictures(images: i.compactMap { UIImage(data: $0) }) }
     }
 
     private struct Part: View {
@@ -304,7 +312,7 @@ private struct StepDetail: View {
                 HStack {
                     Text(name).font(.subheadline).foregroundStyle(.secondary)
                     Spacer()
-                    Button("Copy", systemImage: "square.on.square") { copy(text) }.labelStyle(.iconOnly).font(.subheadline).foregroundStyle(.secondary).buttonStyle(.plain).frame(width: 40, height: 28, alignment: .trailing).contentShape(.rect)
+                    Button("Copy", systemImage: "square.on.square") { copy(text) }.labelStyle(.iconOnly).font(.subheadline).foregroundStyle(.secondary).buttonStyle(.plain).frame(width: 40, height: 28, alignment: .trailing).contentShape(.rect).hovers(.ink)
                 }
                 Code(text: text, copies: false)
             }

@@ -66,6 +66,10 @@ extension Draft {
     static let efforts = ["off", "low", "medium", "high", "xhigh", "max"]
     /// The microphone is on from the start.
     var talkAtOnce = false
+    /// Under which name the message for a new one is kept while it is written: every window of a Mac has its own.
+    @ObservationIgnored var written = "new"
+    /// What else a new one is opened with: a Mac also chooses how much it may do without asking.
+    var mode = ""
 
     /// A saved chat, as it was read.
     private struct Saved { var title: String, cwd: String, start: Int, entries: [Entry] }
@@ -73,7 +77,9 @@ extension Draft {
     /// What the list said about it.
     private let listed: ChatSummary?
     /// The chat of a session, to offer when it turns out to be closed.
-    @ObservationIgnored private var chatId: String?
+    @ObservationIgnored private(set) var chatId: String?
+    /// What is shown was not read from the saved chat, and is to be replaced by it.
+    @ObservationIgnored private var stale = false
 
     /// Sent from here and not in the conversation yet, with the ids of the messages that were there before.
     private var sent: (message: Outgoing, before: Set<String>)?
@@ -93,7 +99,7 @@ extension Draft {
     var isNew: Bool { place == .new }
     var draftId: String {
         switch place {
-        case .new: "new"
+        case .new: written
         case .chat(let id): id
         case .session(let sid): sid
         }
@@ -148,9 +154,9 @@ extension Draft {
 
     var startFolder: String { cwd.isEmpty ? host.folders.map { $0.recent.first ?? $0.home } ?? "" : cwd }
     /// Empty: a computer with an older coding, which does not say it.
-    var startEffort: String { effort.isEmpty ? host.models?.effort ?? "" : effort }
+    var startEffort: String { effort.isEmpty ? host.usualEffort(in: startFolder) ?? "" : effort }
     var startModel: Model? {
-        let usual = isNew ? host.models?.current : listed?.model
+        let usual = isNew ? host.usualModel(in: startFolder) : listed?.model
         let ref = model.isEmpty ? usual : model
         return host.models?.all.first { $0.id == ref } ?? (model.isEmpty && isNew ? host.models?.all.first : nil)
     }
@@ -164,7 +170,8 @@ extension Draft {
         case .new: await Phone.shared.attempt { try await host.prepare() }
         case .chat(let id):
             if host.models == nil { Task { try? await host.prepare() } }
-            guard saved == nil, let r = await Phone.shared.attempt({ try await host.request("chat", ["id": .string(id)]) }), host.known else { return }
+            guard saved == nil || stale, let r = await Phone.shared.attempt({ try await host.request("chat", ["id": .string(id)]) }), host.known else { return }
+            stale = false
             saved = Saved(title: r["title"].string ?? "Chat", cwd: r["cwd"].string ?? "", start: r["start"].int ?? 0, entries: r["items"].array.compactMap(Item.init).map(Entry.init))
         case .session(let sid):
             guard summary?.control != false else { return }
@@ -176,7 +183,7 @@ extension Draft {
         }
     }
 
-    func leave() { if let sid { host.unwatch(sid) } }
+    func leave() { if let sid, !Phone.shared.showsElsewhere(self) { host.unwatch(sid) } }
 
     /// `before`: right before they are put in.
     func older(_ before: () -> Void) async {
@@ -233,6 +240,7 @@ extension Draft {
             if !model.isEmpty { p["model"] = .string(model) }
             let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
             if !n.isEmpty { p["name"] = .string(n) }
+            if !mode.isEmpty { p["mode"] = .string(mode) }
         case .chat(let id):
             p["chat"] = .string(id)
             if !model.isEmpty { p["model"] = .string(model) }
@@ -270,7 +278,7 @@ extension Draft {
         return true
     }
 
-    private var onScreen: Bool { Phone.shared.path.contains(.talk(self)) }
+    private var onScreen: Bool { Phone.shared.shows(self) }
 
     /// Answer what the agent waits for.
     func answer(_ a: Ask, _ value: JSON) async -> Bool {
@@ -320,5 +328,26 @@ extension Draft {
         guard let id = savedChat else { return }
         leave()
         place = .chat(id)
+    }
+
+    /// The chat goes on in another session: it was opened elsewhere, or anew. What is shown stays until that is there.
+    func follow(_ sid: String) {
+        hold()
+        leave()
+        place = .session(sid)
+    }
+
+    /// The session is over, and the conversation goes on as a saved chat, in its place.
+    func settle() {
+        guard let id = savedChat else { return }
+        hold()
+        leave()
+        (place, sent) = (.chat(id), nil)
+    }
+
+    private func hold() {
+        chatId = savedChat
+        if let m = mirror { saved = Saved(title: m.state.title, cwd: m.state.cwd, start: 0, entries: m.entries) }
+        stale = true
     }
 }

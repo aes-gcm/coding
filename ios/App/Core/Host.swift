@@ -366,6 +366,9 @@ import Observation
         self.models = Models(all: models["models"].array.compactMap(Model.init), current: models["current"].string, effort: models["effort"].string)
     }
 
+    func usualModel(in _: String) -> String? { models?.current }
+    func usualEffort(in _: String) -> String? { models?.effort }
+
     /// The computer starts the next session with what was chosen last; the screen for it says so at once.
     func chose(model: String = "", effort: String = "") {
         if !model.isEmpty { models?.current = model }

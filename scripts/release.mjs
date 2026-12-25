@@ -3,12 +3,13 @@
 // The key that signs is in ~/.config/coding-release/key.pem, on the computer of the maintainer only; the public half
 // is in src/update/release.ts. Without it nobody can publish an update that installed copies accept, also not with
 // access to the repository.
+//   node scripts/release.mjs --files <folder>   only the files of the program, unsigned: mac/build.sh puts them into the app
 import { build } from 'esbuild';
 import { createHash, createPrivateKey, createPublicKey, sign } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 
@@ -17,7 +18,8 @@ const args = process.argv.slice(2);
 const option = (name) => (args.includes(name) ? args.splice(args.indexOf(name), 2)[1] : undefined);
 const keyFile = option('--key') ?? join(homedir(), '.config', 'coding-release', 'key.pem');
 const notes = option('--publish');
-const out = args[0];
+const filesOnly = option('--files');
+const out = filesOnly ?? args[0];
 if (!out) throw new Error('Where to? node scripts/release.mjs <out folder>');
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 const { version } = pkg;
@@ -33,8 +35,8 @@ const load = async (entry) => {
   return import(`data:text/javascript;base64,${Buffer.from(r.outputFiles[0].text).toString('base64')}`);
 };
 const { KEYS, openArchive, readRelease, signedBytes } = await load('src/update/release.ts');
-const key = createPrivateKey(readFileSync(keyFile));
-const publicKey = createPublicKey(key).export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64');
+const key = filesOnly ? null : createPrivateKey(readFileSync(keyFile));
+const publicKey = key && createPublicKey(key).export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64');
 if (notes && !KEYS.includes(publicKey)) throw new Error('Installed copies do not know this key (KEYS in src/update/release.ts).');
 
 rmSync(out, { recursive: true, force: true });
@@ -76,6 +78,15 @@ for (const f of ['LICENSE', 'README.md']) add(f, readFileSync(join(root, f)));
 add('LICENSES-OF-OTHERS.txt', `coding contains the work of others:\n\n${licenses.join(`\n\n${'-'.repeat(80)}\n\n`)}\n`);
 for (const f of ['package.json', 'package-lock.json', 'wrangler.jsonc', 'tsconfig.json']) if (existsSync(join(root, 'relay', f))) add(`relay/${f}`, readFileSync(join(root, 'relay', f)));
 for (const d of ['relay/src', 'relay/public']) addFolder(d);
+
+if (filesOnly) {
+  for (const [name, { data, run }] of files) {
+    mkdirSync(dirname(join(out, name)), { recursive: true });
+    writeFileSync(join(out, name), data, { mode: run ? 0o755 : 0o644 });
+  }
+  console.log(`coding ${version}: ${files.size} files in ${out}`);
+  process.exit(0);
+}
 
 /** A plain tar: no owner, no dates, so that the same files always give the same archive. */
 function tar(entries) {

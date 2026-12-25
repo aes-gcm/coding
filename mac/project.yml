@@ -1,0 +1,80 @@
+# The Xcode project is made from this file by mac/build.sh (xcodegen); it is not in the repository.
+name: coding
+options:
+  deploymentTarget: { macOS: "26.0" }
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_UPCOMING_FEATURE_NONISOLATED_NONSENDING_BY_DEFAULT: "YES"
+    ARCHS: arm64
+    ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+    MARKETING_VERSION: "0.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Signed by nobody (there is no paid account); mac/build.sh signs the finished app once more, with what is inside of it.
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+    DEVELOPMENT_TEAM: ""
+targets:
+  coding:
+    type: application
+    platform: macOS
+    sources:
+      - path: App
+      # What the conversation looks like, and how a session is read, is the same code as in the iPhone app.
+      - path: ../ios/App/Core
+        group: Shared
+        includes: [JSON.swift, Messages.swift, Mirror.swift, Logic.swift, Talk.swift, Dictation.swift, Scribe.swift]
+      - path: ../ios/App/Views
+        group: Shared
+        includes: [Markdown.swift, Table.swift, Steps.swift, Thread.swift, AskCard.swift, Composer.swift, Flow.swift, Pieces.swift, EntryView.swift]
+      - path: ../ios/App/Made/Mark.swift
+        group: Shared
+      - path: Made/coding.icns
+        buildPhase: resources
+        optional: true
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: coding
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleIconFile: coding
+        LSApplicationCategoryType: public.app-category.developer-tools
+        LSMinimumSystemVersion: "26.0"
+        NSHumanReadableCopyright: MIT License
+        # The agent works with the user's files and runs their commands; macOS asks in the name of the app.
+        NSDesktopFolderUsageDescription: The agent works in the folders that you open, also when they are on the desktop.
+        NSDocumentsFolderUsageDescription: The agent works in the folders that you open, also when they are in Documents.
+        NSDownloadsFolderUsageDescription: The agent works in the folders that you open, also when they are in Downloads.
+        NSRemovableVolumesUsageDescription: The agent works in the folders that you open, also on other disks.
+        NSNetworkVolumesUsageDescription: The agent works in the folders that you open, also on network drives.
+        NSAppleEventsUsageDescription: To open a terminal window when you ask for one, and for commands of the agent that control other programs.
+        NSMicrophoneUsageDescription: To write down what you say.
+        NSLocalNetworkUsageDescription: To reach a model or another service on your own network that you have added.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Folder
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.folder]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.aes-gcm.coding.mac
+        PRODUCT_NAME: coding
+        ENABLE_HARDENED_RUNTIME: "NO"
+      configs:
+        # A build for trying things never meets the real one.
+        Debug: { PRODUCT_BUNDLE_IDENTIFIER: io.github.aes-gcm.coding.mac.debug }
+  tests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [Tests]
+    dependencies: [{ target: coding }]
+    settings: { base: { GENERATE_INFOPLIST_FILE: "YES", PRODUCT_BUNDLE_IDENTIFIER: io.github.aes-gcm.coding.mac.tests } }
+schemes:
+  coding:
+    build: { targets: { coding: all, tests: [test] } }
+    test:
+      targets: [tests]
+      environmentVariables: { CODING_UNIT_TESTS: "1" }

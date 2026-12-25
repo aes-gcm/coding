@@ -91,3 +91,10 @@ nonisolated func mendSurrogates(_ data: Data) -> Data? {
     }
     return changed ? Data(b) : nil
 }
+
+/// Something went wrong, in words for the user.
+nonisolated struct Failure: LocalizedError {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var errorDescription: String? { text }
+}

@@ -18,6 +18,8 @@ nonisolated struct SessionSummary: Identifiable, Equatable, Sendable {
     let chatId: String?
     /// false: it runs an older coding and can only be restarted.
     let control: Bool
+    /// In a window of the app for the Mac, and not in a terminal.
+    let inWindow: Bool
 
     init?(_ j: JSON) {
         guard let sid = j["sid"].string else { return nil }
@@ -30,6 +32,7 @@ nonisolated struct SessionSummary: Identifiable, Equatable, Sendable {
         started = j["started"].number ?? 0
         chatId = j["chatId"].string
         control = j["control"].bool
+        inWindow = j["place"].string == "app"
     }
 }
 
@@ -49,9 +52,13 @@ nonisolated struct ChatSummary: Identifiable, Equatable, Sendable {
 
 nonisolated struct Model: Identifiable, Equatable, Sendable {
     let id: String, group: String, name: String
+    /// What only the app for the Mac is told.
+    let api: String, provider: String, price: String?, efforts: [String], context: Double, vision: Bool, noKey: Bool
     init?(_ j: JSON) {
         guard let ref = j["ref"].string else { return nil }
         (id, group, name) = (ref, j["group"].string ?? "", j["name"].string ?? ref)
+        (api, provider, price, efforts) = (j["id"].string ?? "", j["provider"].string ?? "", j["price"].string, j["efforts"].strings)
+        (context, vision, noKey) = (j["context"].number ?? 0, j["vision"].bool, j["noKey"].bool)
     }
 }
 
@@ -84,9 +91,10 @@ nonisolated struct Item: Identifiable, Equatable, Sendable {
         var diff: String?
         var text: String?
         var added = 0, removed = 0
+        var path: String?
         init?(_ j: JSON) {
             switch j["kind"].string {
-            case "diff": (diff, added, removed) = (j["diff"].string ?? "", j["added"].int ?? 0, j["removed"].int ?? 0)
+            case "diff": (diff, added, removed, path) = (j["diff"].string ?? "", j["added"].int ?? 0, j["removed"].int ?? 0, j["path"].string)
             case "text": text = j["text"].string ?? ""
             default: return nil
             }
@@ -123,6 +131,8 @@ nonisolated struct Item: Identifiable, Equatable, Sendable {
     var interrupted = false
     var error: String?
     var tool: Tool?
+    /// The message in the chat, for going back to it.
+    var message: String?
 
     init?(_ j: JSON) {
         guard let id = j["id"].string, let kind = j["k"].string.flatMap(Kind.init) else { return nil }
@@ -134,6 +144,7 @@ nonisolated struct Item: Identifiable, Equatable, Sendable {
         (source, images, level) = (j["source"].string ?? "", j["images"].int ?? 0, j["level"].string ?? "")
         (interrupted, error) = (j["interrupted"].bool, j["error"].string)
         if kind == .tool { tool = Tool(j) }
+        message = j["mid"].string
     }
 
     /// Written by the user, and not by another session or a program.
@@ -145,9 +156,11 @@ nonisolated struct Detail: Equatable, Sendable {
     let text: String?, command: String?, diff: String?
     /// What the agent says that it is for.
     let about: String?
+    /// The file it was about.
+    let file: String?
     let images: [Data]
     init(_ j: JSON) {
-        about = j["input"]["description"].string
+        (about, file) = (j["input"]["description"].string, j["input"]["file_path"].string)
         (text, command, diff) = (j["text"].string, j["input"]["command"].string, j["diff"]["diff"].string)
         images = j["images"].array.compactMap { $0["data"].string.flatMap { Data(base64Encoded: $0) } }
     }
@@ -215,6 +228,9 @@ nonisolated struct SessionState: Equatable, Sendable {
     private(set) var asks: [Ask] = []
     private(set) var agents: [Agent] = []
     private(set) var used = 0.0, limit = 1.0
+    /// What the app for the Mac shows besides: the cost, commands in the background, whether the running one can go there,
+    /// and whether one of the user's own runs.
+    private(set) var cost: Double?, shells = 0, movable = false, shell = false
 
     init(_ j: JSON) {
         raw = j.object
@@ -238,6 +254,7 @@ nonisolated struct SessionState: Equatable, Sendable {
         asks = j["asks"].array.compactMap(Ask.init)
         agents = j["agents"].array.compactMap { a in a["id"].string.map { Agent(id: $0, description: a["description"].string ?? "Agent") } }
         (used, limit) = (j["context"]["used"].number ?? 0, max(1, j["context"]["limit"].number ?? 1))
+        (cost, shells, movable, shell) = (j["cost"].number, j["shells"].int ?? 0, j["movable"].bool, j["shell"].bool)
     }
 }
 

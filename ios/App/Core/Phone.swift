@@ -85,6 +85,9 @@ enum Route: Hashable {
     var open: Bool { hosts.contains(where: \.known) }
     var here: Host? { host(chosen) ?? hosts.first }
     func host(_ id: String) -> Host? { hosts.first { $0.id == id } }
+    func shows(_ t: Talk) -> Bool { path.contains(.talk(t)) }
+    /// There is one screen.
+    func showsElsewhere(_: Talk) -> Bool { false }
 
     func say(_ text: String) {
         toast = text

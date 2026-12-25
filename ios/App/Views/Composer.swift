@@ -1,5 +1,7 @@
 // The field to write in, with photos and with the voice.
+#if os(iOS)
 import PhotosUI
+#endif
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -22,7 +24,11 @@ import UniformTypeIdentifiers
         let mic = PhoneMicrophone()
         #endif
         let scribe: any Scribe
+        #if os(macOS)
+        scribe = ComputerScribe(hosts)
+        #else
         do { scribe = try Phone.shared.chats.voice.scribe(hosts) } catch { return Phone.shared.say(error.localizedDescription) }
+        #endif
         let t = Dictation(scribe, mic: mic) { [weak self] in Task { await self?.end(into: d) } }
         talk = t
         Task {
@@ -83,6 +89,8 @@ struct Tuning {
     var efforts: [(id: String, name: String)] = []
     var setEffort: (String) -> Void = { _ in }
     let pickModel: () -> Void
+    /// Little room: only the model is named.
+    var brief = false
 
     static func name(_ effort: String) -> String { effort == "xhigh" ? "Extra high" : effort.capitalized }
     static func all(_ e: [String]) -> [(id: String, name: String)] { e.map { ($0, name($0)) } }
@@ -102,14 +110,28 @@ struct TuningChip: View {
         } label: {
             HStack(spacing: 5) {
                 Text(tuning.model.isEmpty ? "Choose a model" : tuning.model).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
-                if !tuning.efforts.isEmpty { Text(tuning.efforts.first { $0.id == tuning.effort }?.name ?? "Effort").foregroundStyle(.secondary).lineLimit(1).layoutPriority(1).contentTransition(.opacity) }
+                if !tuning.efforts.isEmpty, !tuning.brief { Text(tuning.efforts.first { $0.id == tuning.effort }?.name ?? "Effort").foregroundStyle(.secondary).lineLimit(1).layoutPriority(1).contentTransition(.opacity) }
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
             }
-            .font(.footnote).padding(.horizontal, 11).frame(height: 34).background(Color.ink.opacity(0.07), in: .capsule).contentShape(.capsule)
+            .font(.footnote).chipShape()
             .animation(.smooth(duration: 0.25), value: tuning.effort).animation(.smooth(duration: 0.25), value: tuning.model)
         }
         .menuOrder(.fixed)
+        #if os(macOS)
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        #endif
         .accessibilityLabel("Model and effort").accessibilityValue("\(tuning.model), \(Tuning.name(tuning.effort))")
+    }
+}
+
+extension View {
+    /// A small thing to press in the message field.
+    func chipShape() -> some View {
+        #if os(macOS)
+        padding(.horizontal, 10).frame(height: 28).background(Color.ink.opacity(0.07), in: .capsule).contentShape(.capsule).hovers(.dim)
+        #else
+        padding(.horizontal, 11).frame(height: 34).background(Color.ink.opacity(0.07), in: .capsule).contentShape(.capsule)
+        #endif
     }
 }
 
@@ -131,15 +153,23 @@ struct Composer: View {
     /// What is written is drawn, and not answered.
     var draws: Binding<Bool>?
     var talkAtOnce = false
+    #if os(macOS)
+    /// What the field does with keys, commands and files (mac/App/Core/Helper.swift).
+    var helper: Helper
+    /// After the model: how much it may do by itself. Before the microphone: how full the context is.
+    var chips = AnyView(EmptyView()), gauge = AnyView(EmptyView())
+    #endif
     /// Gets the message at once; when it answers false, the message comes back into the field.
     let send: (Outgoing) async -> Bool
     var stop: (() -> Void)?
 
     @State var voice = Voice()
+    #if os(iOS)
     @State var picking = false
     @State var picked: [PhotosPickerItem] = []
     @State var camera = false
     @State var files = false
+    #endif
     @State var sending = 0
     @FocusState var focused: Bool
 
@@ -167,7 +197,13 @@ struct Composer: View {
                                 }
                                 .accessibilityLabel("Stop making a picture").transition(.scale(scale: 0.8).combined(with: .opacity))
                             } else { TuningChip(tuning: tuning).disabled(talk != nil).opacity(talk == nil ? 1 : 0.4).transition(.opacity) }
+                            #if os(macOS)
+                            chips.disabled(talk != nil).opacity(talk == nil ? 1 : 0.4).padding(.leading, 4)
                             Spacer(minLength: 0)
+                            gauge
+                            #else
+                            Spacer(minLength: 0)
+                            #endif
                             microphone
                             action
                         }
@@ -188,6 +224,12 @@ struct Composer: View {
         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 26))
         .padding(.horizontal, 12).padding(.bottom, 8).padding(.top, 6)
         .sensoryFeedback(.impact(weight: .light), trigger: sending)
+        #if os(macOS)
+        .overlay(alignment: .top) { Suggestions(helper: helper).padding(.horizontal, 12).alignmentGuide(.top) { $0[.bottom] } }
+        .onAppear { helper.attach(draft: draft, voice: voice, hosts: hosts, send: go, stop: { stop?() }, busy: { busy && stop != nil }) }
+        .onChange(of: busy) { helper.attach(draft: draft, voice: voice, hosts: hosts, send: go, stop: { stop?() }, busy: { busy && stop != nil }) }
+        .onChange(of: disabled) { helper.attach(draft: draft, voice: voice, hosts: hosts, send: go, stop: { stop?() }, busy: { busy && stop != nil }) }
+        #else
         .photosPicker(isPresented: $picking, selection: $picked, maxSelectionCount: max(1, Draft.mostImages - draft.images.count), matching: .images)
         .onChange(of: picked) { _, now in
             guard !now.isEmpty else { return }
@@ -209,6 +251,7 @@ struct Composer: View {
             .ignoresSafeArea()
         }
         .onChange(of: scene) { _, now in if now == .background { Task { await voice.end(into: draft) } } }
+        #endif
         .onDisappear { Task { await voice.end(into: draft) } }
         // Locked: nothing of it is kept.
         .onChange(of: hosts.first?.known) { was, known in if guarded, was == true, known == false { voice.cancel() } }
@@ -228,7 +271,12 @@ struct Composer: View {
                 .frame(width: 36, height: 36).background(Color.ink.opacity(off ? 0.12 : 1), in: .circle).foregroundStyle(off ? Color.ink.opacity(0.4) : Color.paper)
         }
         .animation(.smooth(duration: 0.25), value: stops).animation(.smooth(duration: 0.2), value: off)
-        .accessibilityLabel(stops ? "Stop" : "Send").disabled(off).keyboardShortcut(.return, modifiers: .command).padding(6)
+        .accessibilityLabel(stops ? "Stop" : "Send").disabled(off).padding(6)
+        #if os(iOS)
+        .keyboardShortcut(.return, modifiers: .command)
+        #else
+        .help(stops ? "Stop (Esc)" : "Send (Return)")
+        #endif
     }
 
     private var field: some View {
@@ -239,17 +287,35 @@ struct Composer: View {
         case .listening: "Listening"
         case .finishing: "Writing it down"
         }
+        #if os(macOS)
+        return Field(text: $draft.text, said: talk == nil ? nil : voice.said, hint: hint, helper: helper).accessibilityIdentifier("message")
+        #else
         return TextField(hint, text: talk == nil ? $draft.text : .constant(joined(draft.text, voice.said)), axis: .vertical)
             .lineLimit(1 ... 7)
             .focused($focused)
             .disabled(talk != nil)
             .accessibilityIdentifier("message")
+        #endif
     }
 
     @ViewBuilder private var left: some View {
         if talk != nil { round("Discard what was said", "xmark") { voice.cancel() } } else if photos || draws != nil { adder }
     }
 
+    #if os(macOS)
+    private var adder: some View {
+        Menu {
+            Button("Files and pictures", systemImage: "photo.on.rectangle") { helper.pickFiles() }
+            SwiftUI.Section {
+                Button("Mention a file", systemImage: "at") { helper.begin("@") }
+                Button("Commands", systemImage: "command") { helper.begin("/") }
+                Button("Run a shell command", systemImage: "terminal") { helper.begin("!") }
+            }
+        } label: { icon("plus") }
+            .menuStyle(.button).menuIndicator(.hidden)
+            .accessibilityLabel("Add to the message").help("Files, commands").disabled(disabled)
+    }
+    #else
     private var adder: some View {
         Menu {
             if photos {
@@ -272,9 +338,10 @@ struct Composer: View {
         } label: { icon("plus") }
             .accessibilityLabel("Add photos").disabled(disabled)
     }
+    #endif
 
     private func icon(_ name: String) -> some View {
-        Image(systemName: name).font(.title3).foregroundStyle(disabled ? .tertiary : .primary).frame(width: 44, height: 48).contentShape(.rect)
+        Image(systemName: name).font(.title3).foregroundStyle(disabled ? .tertiary : .primary).frame(width: 44, height: 48).contentShape(.rect).hovers(.ink)
     }
 
     private func round(_ label: String, _ name: String, _ action: @escaping () -> Void) -> some View {
@@ -330,6 +397,7 @@ struct Composer: View {
     }
 }
 
+#if os(iOS)
 private struct CameraView: UIViewControllerRepresentable {
     let done: (Data) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -353,6 +421,7 @@ private struct CameraView: UIViewControllerRepresentable {
         func imagePickerControllerDidCancel(_: UIImagePickerController) { view.dismiss() }
     }
 }
+#endif
 
 #if DEBUG
 /// Tests: a file (mono, 16 kHz, 16 bit, without a header) in place of the microphone.
