@@ -29,6 +29,8 @@ struct Sidebar: View {
             }
         }
         .listStyle(.sidebar)
+        // The soft edge would lie over the search field when the list is longer than the window.
+        .scrollEdgeEffectHidden(true, for: .top)
         .animation(.smooth(duration: 0.3), value: host.sessions.map(\.id))
         .searchable(text: $query, placement: .sidebar, prompt: "Search chats")
         .searchFocused($searching)

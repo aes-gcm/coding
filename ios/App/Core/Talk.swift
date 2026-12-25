@@ -75,7 +75,7 @@ extension Draft {
     private struct Saved { var title: String, cwd: String, start: Int, entries: [Entry] }
     private var saved: Saved?
     /// What the list said about it.
-    private let listed: ChatSummary?
+    private var listed: ChatSummary?
     /// The chat of a session, to offer when it turns out to be closed.
     @ObservationIgnored private(set) var chatId: String?
     /// What is shown was not read from the saved chat, and is to be replaced by it.
@@ -347,7 +347,10 @@ extension Draft {
 
     private func hold() {
         chatId = savedChat
-        if let m = mirror { saved = Saved(title: m.state.title, cwd: m.state.cwd, start: 0, entries: m.entries) }
+        if let m = mirror {
+            saved = Saved(title: m.state.title, cwd: m.state.cwd, start: 0, entries: m.entries)
+            if let id = chatId { listed = ChatSummary(id: id, title: m.state.title, cwd: m.state.cwd, updated: Date.now.timeIntervalSince1970 * 1000, model: m.state.modelRef) }
+        }
         stale = true
     }
 }

@@ -90,7 +90,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         if n > 0 {
             let a = NSAlert()
             a.messageText = n == 1 ? "An agent is still at work" : "\(n) agents are still at work"
-            a.informativeText = "They can finish by themselves in the background. What waits for an answer from you waits on: a linked phone can give it, or you, when coding is open again."
+            a.informativeText = "\(n == 1 ? "It can finish by itself" : "They can finish by themselves") in the background. What waits for an answer from you waits on: a linked phone can give it, or you, when coding is open again."
             for t in [n == 1 ? "Quit and Let It Finish" : "Quit and Let Them Finish", n == 1 ? "Stop It and Quit" : "Stop Them and Quit", "Cancel"] { a.addButton(withTitle: t) }
             switch a.runModal() {
             case .alertFirstButtonReturn: finish = true

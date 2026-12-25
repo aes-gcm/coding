@@ -86,6 +86,8 @@ struct GoingBack: Identifiable { let id = UUID(); var message: String? }
     /// The sessions changed. A session that is gone turns into its saved chat, or into the session that has the chat now:
     /// a terminal took it over, or it was started again. One that fell over stays, and says why.
     func keepUp() {
+        // A saved chat that is opened somewhere, perhaps in a terminal, is shown from there.
+        if case .chat(let id) = talk.place, !talk.opening, let s = host.session(of: id) { return talk.follow(s.id) }
         guard let sid = talk.sid, talk.gone, !talk.opening else { return }
         if let chat = talk.chat, let s = host.session(of: chat) { return talk.follow(s.id) }
         guard host.ended[sid] == nil else { return }

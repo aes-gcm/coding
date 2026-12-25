@@ -16,21 +16,30 @@ struct Conversation: View {
     @Bindable var desk: Desk
     let talk: Talk
     @State private var width = 760.0
+    /// The session cannot be talked to. One that has only just begun cannot either, for a moment.
+    @State private var silent = false
 
     private struct Key: Equatable { let ready: Bool, place: Talk.Place, control: Bool? }
     private var host: Host { center.host }
     private var ready: Bool { host.phase == .ready }
 
     var body: some View {
-        Group { if let s = talk.summary, !s.control { old(s) } else { thread } }
+        ZStack { if silent, let s = talk.summary, !s.control { old(s) } else { thread } }
             .navigationTitle(talk.title)
             .toolbar(removing: .title)
             .toolbar { bar }
             .task(id: Key(ready: ready, place: talk.place, control: talk.summary?.control)) { await talk.load() }
+            .task(id: talk.summary.map { "\($0.id) \($0.control)" }) {
+                silent = false
+                guard talk.summary?.control == false, (try? await Task.sleep(for: .seconds(4))) != nil else { return }
+                silent = true
+            }
             .task(id: "\(talk.folder) \(talk.startFolder) \(ready) \(host.about.isEmpty)") { await host.look(into: talk.isNew ? talk.startFolder : talk.folder) }
             .onDisappear { talk.leave() }
             .onExitCommand { desk.helper.escape() }
             .onAppear { desk.helper.focus() }
+            // While the session changes nothing can be written, and the field lets go of the keyboard.
+            .onChange(of: ready && !talk.opening && (talk.isNew || talk.here)) { _, can in if can, desk.window.map({ $0.firstResponder === $0 }) == true { desk.helper.focus() } }
             // A question brings a field of its own. Whoever is in the middle of a message does not answer it by accident.
             .onChange(of: talk.ask?.id) { _, id in if id == nil || center.draft(talk.draftId).text.isEmpty { desk.helper.focus() } }
     }
@@ -40,8 +49,8 @@ struct Conversation: View {
     @ToolbarContentBuilder private var bar: some ToolbarContent {
         ToolbarItem(placement: .principal) {
             VStack(spacing: 0) {
-                Text(talk.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                subtitle.font(.caption).foregroundStyle(.secondary).lineLimit(1).contentTransition(.opacity).animation(.smooth(duration: 0.3), value: talk.state?.busy)
+                Text(talk.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                subtitle.font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).contentTransition(.opacity).animation(.smooth(duration: 0.3), value: talk.state?.busy)
             }
             .frame(maxWidth: 420).accessibilityElement(children: .combine)
         }
@@ -119,6 +128,8 @@ struct Conversation: View {
             if !talk.here, crashed == nil { ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.top, 180) }
         } dock: { dock }
             .textSelection(.enabled)
+            // What has no size of its own grows with the rest.
+            .font(.body)
     }
 
     @ViewBuilder private var dock: some View {

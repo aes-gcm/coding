@@ -28,6 +28,8 @@ enum Driver {
         let a = c["a"].string ?? ""
         switch c["do"].string {
         case "desk": return desk(c)
+        case "ask": return (try? await Center.shared.host.request(a, c["p"])).map { String(decoding: $0.data, as: UTF8.self) } ?? "failed"
+        case "job": do { return try await Center.shared.host.job(a, c["p"]) } catch { return error.localizedDescription }
         case "wait": try? await Task.sleep(for: .milliseconds(c["ms"].int ?? 300))
         case "until":
             for _ in 0 ..< 240 {
@@ -44,12 +46,13 @@ enum Driver {
             w.setContentSize(.init(width: c["w"].number ?? 1100, height: c["h"].number ?? 760))
         case "look": Look.set(a == "dark" ? .dark : a == "light" ? .light : .system)
         case "text": TextSize.shared.set(c["n"].int ?? 0)
+        case "chat": if let d = Center.shared.front, let x = Center.shared.host.chats?.first(where: { $0.title.contains(a) }) { d.open(chat: x) }
         case "open": Center.shared.open(folder: a)
         case "page": Center.shared.settings(SettingsPage.allCases.first { "\($0)" == a } ?? .general)
         case "take": Center.shared.front?.take([URL(filePath: a)])
         case "steps": if let d = Center.shared.front, let p = Passage.all(d.talk.entries).last(where: { $0.steps }) { d.panel = .steps(p.id) }
         case "shot": return shot(a, named(c["w0"].string))
-        case "windows": return "desk=\(Center.shared.active != nil) main=\(NSApp.mainWindow?.windowNumber ?? 0) key=\(NSApp.keyWindow?.windowNumber ?? 0) active=\(NSApp.isActive) hidden=\(NSApp.isHidden) " + NSApp.windows.map { "\($0.isVisible ? "" : "(not visible) ")\($0.windowNumber) \($0.title) \(Int($0.frame.width))x\(Int($0.frame.height))" }.joined(separator: "; ")
+        case "windows": return "first=\((NSApp.keyWindow?.firstResponder).map { String(describing: Swift.type(of: $0)) } ?? "") desk=\(Center.shared.active != nil) main=\(NSApp.mainWindow?.windowNumber ?? 0) key=\(NSApp.keyWindow?.windowNumber ?? 0) active=\(NSApp.isActive) hidden=\(NSApp.isHidden) " + NSApp.windows.map { "\($0.isVisible ? "" : "(not visible) ")\($0.windowNumber) \($0.title) \(Int($0.frame.width))x\(Int($0.frame.height))" }.joined(separator: "; ")
         case "say": return "panel=\(String(describing: Center.shared.front?.panel))\n" + text()
         case "menus": return (NSApp.mainMenu?.items ?? []).map { m in "\(m.title): " + (m.submenu.map { s in s.delegate?.menuNeedsUpdate?(s); s.update(); return s.items.map { ($0.isEnabled ? "" : "-") + $0.title }.joined(separator: " | ") } ?? "") }.joined(separator: "\n")
         // Only when nobody is at the Mac: it takes the keyboard.
@@ -57,7 +60,7 @@ enum Driver {
             guard CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: CGEventType(rawValue: ~0)!) > 300 else { return "somebody is here" }
             NSApp.activate()
             window?.makeKeyAndOrderFront(nil)
-        case "quit": NSApp.terminate(nil)
+        case "quit": NSApp.perform(#selector(NSApplication.terminate), with: nil, afterDelay: 0)
         default: return "?"
         }
         return "ok"

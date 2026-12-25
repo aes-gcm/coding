@@ -2,7 +2,6 @@
 name: coding
 options:
   deploymentTarget: { macOS: "26.0" }
-  createIntermediateGroups: true
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -24,16 +23,13 @@ targets:
       - path: App
       # What the conversation looks like, and how a session is read, is the same code as in the iPhone app.
       - path: ../ios/App/Core
-        group: Shared
+        name: Shared, Core
         includes: [JSON.swift, Messages.swift, Mirror.swift, Logic.swift, Talk.swift, Dictation.swift, Scribe.swift]
       - path: ../ios/App/Views
-        group: Shared
+        name: Shared, Views
         includes: [Markdown.swift, Table.swift, Steps.swift, Thread.swift, AskCard.swift, Composer.swift, Flow.swift, Pieces.swift, EntryView.swift]
       - path: ../ios/App/Made/Mark.swift
-        group: Shared
-      - path: Made/coding.icns
-        buildPhase: resources
-        optional: true
+      - path: Made/coding.icon
     info:
       path: Info.plist
       properties:
@@ -41,6 +37,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleIconFile: coding
+        CFBundleIconName: coding
         LSApplicationCategoryType: public.app-category.developer-tools
         LSMinimumSystemVersion: "26.0"
         NSHumanReadableCopyright: MIT License
@@ -62,6 +59,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.aes-gcm.coding.mac
         PRODUCT_NAME: coding
+        ASSETCATALOG_COMPILER_APPICON_NAME: coding
         ENABLE_HARDENED_RUNTIME: "NO"
       configs:
         # A build for trying things never meets the real one.

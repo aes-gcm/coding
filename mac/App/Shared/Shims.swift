@@ -37,7 +37,7 @@ extension NSScrollView {
 final class ScrollWatcher {
     private var tokens: [any NSObjectProtocol] = []
 
-    init(_ s: NSScrollView, grown: @escaping () -> Void, scrolled: @escaping () -> Void) {
+    init(_ s: NSScrollView, grown: @escaping @MainActor @Sendable () -> Void, scrolled: @escaping @MainActor @Sendable () -> Void) {
         let c = NotificationCenter.default
         s.documentView?.postsFrameChangedNotifications = true
         tokens = [

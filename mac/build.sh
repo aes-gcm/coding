@@ -8,8 +8,7 @@ cd "$(dirname "$0")"
 command -v xcodegen >/dev/null || { echo 'xcodegen is missing: brew install xcodegen' >&2; exit 1; }
 [ -d ../node_modules ] || { echo 'First: npm install' >&2; exit 1; }
 node ../ios/assets.mjs
-mkdir -p Made
-iconutil -c icns -o Made/coding.icns ../design/icons/macos.iconset
+node icon.mjs
 xcodegen -q
 [ "${1:-}" = project ] && { echo "made mac/coding.xcodeproj"; exit; }
 sh bring.sh
