@@ -353,8 +353,11 @@ sealed interface Route {
 
     fun want(w: Wanted) {
         wanted = w
-        // The way in first.
-        if (w is Wanted.Session) half = Half.code
+        // The way in first, and not what was open before.
+        if (w is Wanted.Session) {
+            half = Half.code
+            path = emptyList()
+        }
     }
 
     /** Whether there is something to do it with. */
