@@ -58,24 +58,27 @@ private struct ProviderRow: View {
 
     var body: some View {
         DisclosureGroup(isExpanded: $open) {
-            Secret(name: "Key", now: p.key) { set("apiKey", $0) }
-            Written("Address", "https://api.example.com/v1", value: p.address) { set("address", $0) }
-            Picker("Speaks like", selection: Binding { p.format } set: { set("format", $0) }) { ForEach(AddProvider.formats, id: \.0) { Text($0.1).tag($0.0) } }
-            Secret(name: "Proxy", now: .init(["shown": .string(p.proxy), "state": .string(p.proxy.isEmpty ? "none" : "set")]), hint: "As for everything else; or an address, or \"direct\"") { set("proxy", $0) }
-            HStack {
-                Button("Add models…") { more(p) }
-                Button("Check") {
-                    said = "Asking"
-                    Task {
-                        let r = await center.attempt { try await center.host.request("providerModels", ["key": .string(p.id)]) }
-                        said = r.map { $0["error"].string ?? "It works: \($0["listed"].int ?? 0) models" } ?? ""
+            VStack(alignment: .leading, spacing: 12) {
+                Secret(name: "Key", now: p.key) { set("apiKey", $0) }
+                Written("Address", "https://api.example.com/v1", value: p.address) { set("address", $0) }
+                Picker("Speaks like", selection: Binding { p.format } set: { set("format", $0) }) { ForEach(AddProvider.formats, id: \.0) { Text($0.1).tag($0.0) } }
+                Secret(name: "Proxy", now: .init(["shown": .string(p.proxy), "state": .string(p.proxy.isEmpty ? "none" : "set")]), hint: "As for everything else; or an address, or \"direct\"") { set("proxy", $0) }
+                HStack {
+                    Button("Add models…") { more(p) }
+                    Button("Check") {
+                        said = "Asking"
+                        Task {
+                            let r = await center.attempt { try await center.host.request("providerModels", ["key": .string(p.id)]) }
+                            said = r.map { $0["error"].string ?? "It works: \($0["listed"].int ?? 0) models" } ?? ""
+                        }
                     }
+                    Text(verbatim: said).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
+                    Spacer()
+                    Sure(label: "Remove", question: "Remove \(p.name)?\(used.isEmpty ? "" : " Its models (\(used.joined(separator: ", "))) do not work without it.")", yes: "Remove") { Task { await center.attempt { try await center.host.request("removeProvider", ["key": .string(p.id)]) } } }
                 }
-                Text(verbatim: said).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
-                Spacer()
-                Sure(label: "Remove", question: "Remove \(p.name)?\(used.isEmpty ? "" : " Its models (\(used.joined(separator: ", "))) do not work without it.")", yes: "Remove") { Task { await center.attempt { try await center.host.request("removeProvider", ["key": .string(p.id)]) } } }
+                .controlSize(.small)
             }
-            .controlSize(.small)
+            .padding(.top, 10).padding(.bottom, 4)
         } label: {
             HStack {
                 Text(p.name)

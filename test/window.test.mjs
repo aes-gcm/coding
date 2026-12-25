@@ -561,13 +561,44 @@ describe('what the shell knows', { skip: WIN }, () => {
       const env = await shellEnv('/bin/sh');
       assert.equal(env.FROM_PROFILE, 'a b');
       assert.match(env.PATH, /\/my\/tools/);
-      assert.ok(!('CODING_HOME' in env) && !('PWD' in env));
+      assert.ok(!('CODING_LINES' in env) && !('PWD' in env));
     } finally {
       process.env.HOME = had;
     }
     assert.equal(readEnv('nothing'), null);
     assert.equal(await shellEnv('/does/not/exist'), null);
   });
+
+  // Whoever keeps their chats elsewhere has said so in their profile, and only the shell reads that.
+  for (const [how, profile] of [['in the profile', (h) => `export CODING_HOME="${h}/elsewhere"\n`], ['in a file that the profile reads', (h) => `. "${h}/more.sh"\n`]]) {
+    test(`a CODING_HOME that is set ${how} is where the app looks, too`, async () => {
+      const home = realpathSync(mkdtempSync(join(tmpdir(), 'window-home-')));
+      writeFileSync(join(home, '.profile'), profile(home));
+      writeFileSync(join(home, 'more.sh'), `export CODING_HOME="${home}/elsewhere"\n`);
+      mkdirSync(join(home, 'elsewhere'));
+      writeFileSync(join(home, 'elsewhere', 'settings.json'), JSON.stringify(model.settings()));
+      const { CODING_HOME: _, CODING_KEEP_ENVIRONMENT: __, ...env } = process.env;
+      const child = spawn(process.execPath, [join(REPO, 'build-test', 'main.js'), '--window-engine'], { stdio: ['pipe', 'pipe', 'ignore'], env: { ...env, HOME: home, SHELL: '/bin/sh', CODING_NO_UPDATE: '1', CODING_INSTALL_ROOT: join(home, 'share') } });
+      const got = [];
+      let rest = '';
+      child.stdout.on('data', (d) => {
+        const lines = (rest + d).split('\n');
+        rest = lines.pop();
+        for (const l of lines) got.push(JSON.parse(l));
+      });
+      try {
+        const ready = await until(() => got.find((m) => m.t === 'ready' && m.settings.home === join(home, 'elsewhere')), 'the right home');
+        assert.equal(ready.settings.model, 'Fake/fast');
+        child.stdin.write(`${JSON.stringify({ t: 'req', id: 7, m: 'chats', p: {} })}\n`);
+        assert.equal((await until(() => got.find((m) => m.t === 'res' && m.id === 7), 'an answer')).ok, true);
+        if (how === 'in the profile') assert.equal(got.filter((m) => m.t === 'ready').length, 1, 'the wrong one is never shown');
+        child.stdin.end();
+        await until(() => child.exitCode !== null, 'the end of both');
+      } finally {
+        child.kill();
+      }
+    });
+  }
 });
 
 test('every command of the terminal has its place in the window', { skip: !existsSync(join(REPO, 'mac', 'App')) }, () => {

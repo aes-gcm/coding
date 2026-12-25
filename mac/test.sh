@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 dir=$(mktemp -d "${TMPDIR:-/tmp}/coding-mac-test.XXXXXX")
 model=
 # Sessions are processes of their own and would stay for a minute.
-trap '[ -z "$model" ] || { kill "$model" && wait "$model"; } 2>/dev/null; for f in "$dir"/home/live/*.json; do [ ! -f "$f" ] || kill "$(node -p "JSON.parse(require(\"fs\").readFileSync(process.argv[1], \"utf8\")).pid" "$f")" 2>/dev/null || true; done; rm -rf "$dir"' EXIT
+trap '[ -z "$model" ] || { kill "$model" && wait "$model"; } 2>/dev/null || true; for f in "$dir"/home/live/*.json; do [ ! -f "$f" ] || kill "$(node -p "JSON.parse(require(\"fs\").readFileSync(process.argv[1], \"utf8\")).pid" "$f")" 2>/dev/null || true; done; rm -rf "$dir"' EXIT
 sh build.sh project >/dev/null
 sh bring.sh >/dev/null
 mkdir -p "$dir/app" "$dir/home" "$dir/user" "$dir/work" "$dir/repo/mac/Tests" "$dir/repo/test"

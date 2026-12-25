@@ -59,7 +59,7 @@ reaches it through the control channel, a socket and a key that only this user c
   terminal: the app leaves word of itself in `~/.coding/app.json`.
 
 Started from the Finder, a program does not have the variables of the shell. The engine asks the login shell for them once, so
-that `$NAME` in the settings, `git`, `npx` and the like work as in the terminal. `npx` for MCP servers is also there without an installed Node.js.
+that `$NAME` in the settings, `git`, `npx` and the like work as in the terminal, and a `CODING_HOME` that is set there holds here too. `npx` for MCP servers is also there without an installed Node.js.
 
 The conversation is drawn by the same code as in the iPhone app (`ios/App/Core`, `ios/App/Views`): `mac/project.yml` lists the
 shared files, and `mac/App/Shared` has what AppKit names differently.

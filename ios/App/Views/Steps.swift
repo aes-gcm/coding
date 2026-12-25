@@ -293,8 +293,17 @@ struct StepDetail: View {
         }
     }
 
+    /// On a Mac the file stands above already, with a button to open it.
+    private func named(_ t: Item.Tool) -> Bool {
+        #if os(macOS)
+        [.read, .edit, .write].contains(t.kind) && (detail?.file ?? t.preview?.path) != nil
+        #else
+        false
+        #endif
+    }
+
     @ViewBuilder private func of(_ t: Item.Tool) -> some View {
-        if let c = detail?.command ?? (t.kind == .command ? t.object : nil) { Part(name: "Command", text: c) } else if let o = t.object { Part(name: t.kind == .search || t.kind == .find || t.kind == .web ? "Looked for" : t.kind == .page ? "Address" : t.kind == .other || t.kind == .agent ? "Input" : "File", text: o) }
+        if let c = detail?.command ?? (t.kind == .command ? t.object : nil) { Part(name: "Command", text: c) } else if let o = t.object, !named(t) { Part(name: t.kind == .search || t.kind == .find || t.kind == .web ? "Looked for" : t.kind == .page ? "Address" : t.kind == .other || t.kind == .agent ? "Input" : "File", text: o) }
         if !t.activity.isEmpty, t.running { Part(name: "Doing", text: t.activity.joined(separator: "\n")) }
         if let d = detail?.diff ?? t.preview?.diff {
             VStack(alignment: .leading, spacing: 8) {

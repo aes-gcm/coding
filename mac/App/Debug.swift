@@ -72,6 +72,8 @@ enum Driver {
         switch c["a"].string {
         case "panel": d.panel = c["part"].string == "changes" ? .changes : .session(nil)
         case "model": d.choosingModel = true
+        case "help": Center.shared.openWindow?(id: "help")
+        case "expand": if let e = d.talk.entries.last(where: { $0.item.tool?.kind == .edit }) { d.panel = .steps(e.id) }
         case "back": d.goingBack = .init()
         case "mode": d.set(mode: c["mode"].string ?? "ask")
         case "hide": d.panel = nil
