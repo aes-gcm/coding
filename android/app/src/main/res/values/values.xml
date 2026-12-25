@@ -1,0 +1,16 @@
+<resources>
+    <string name="app">coding</string>
+    <string name="share">coding</string>
+    <string name="new_chat">New chat</string>
+    <string name="new_session">New session</string>
+    <string name="talk">Talk to coding</string>
+    <color name="paper">#FFFFFF</color>
+    <color name="ink">#000000</color>
+    <bool name="light">true</bool>
+    <style name="App" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/paper</item>
+        <item name="android:windowSplashScreenBackground">@color/paper</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/icon_splash</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">always</item>
+    </style>
+</resources>

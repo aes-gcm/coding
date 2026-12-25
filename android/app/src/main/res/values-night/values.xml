@@ -1,0 +1,11 @@
+<resources>
+    <color name="paper">#000000</color>
+    <color name="ink">#FFFFFF</color>
+    <bool name="light">false</bool>
+    <style name="App" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/paper</item>
+        <item name="android:windowSplashScreenBackground">@color/paper</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/icon_splash</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">always</item>
+    </style>
+</resources>

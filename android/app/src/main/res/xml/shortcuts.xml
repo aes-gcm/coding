@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="talk" android:enabled="true" android:icon="@drawable/shortcut_talk" android:shortcutShortLabel="@string/talk">
+        <intent android:action="io.github.aes_gcm.coding.TALK" android:targetPackage="io.github.aes_gcm.coding" android:targetClass="io.github.aes_gcm.coding.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="session" android:enabled="true" android:icon="@drawable/shortcut_session" android:shortcutShortLabel="@string/new_session">
+        <intent android:action="io.github.aes_gcm.coding.SESSION" android:targetPackage="io.github.aes_gcm.coding" android:targetClass="io.github.aes_gcm.coding.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="chat" android:enabled="true" android:icon="@drawable/shortcut_chat" android:shortcutShortLabel="@string/new_chat">
+        <intent android:action="io.github.aes_gcm.coding.CHAT" android:targetPackage="io.github.aes_gcm.coding" android:targetClass="io.github.aes_gcm.coding.MainActivity" />
+    </shortcut>
+</shortcuts>
