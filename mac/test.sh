@@ -20,5 +20,7 @@ export TEST_RUNNER_HOME="$dir/user" TEST_RUNNER_CODING_HOME="$dir/home" TEST_RUN
   TEST_RUNNER_CODING_REMOTE_AS_CHILD=1 TEST_RUNNER_CODING_INSTALL_ROOT="$dir/installed" TEST_RUNNER_CODING_INSTALL_BIN="$dir/bin" \
   TEST_RUNNER_CODING_ENGINE="[\"$dir/app/node/bin/node\",\"$dir/app/coding/bin/coding.js\"]" TEST_RUNNER_CODING_TEST_MODEL="$(cat "$dir/model")" TEST_RUNNER_CODING_TEST_WORK="$dir/work"
 nice -n 10 xcodebuild test -project coding.xcodeproj -scheme coding -destination 'platform=macOS,arch=arm64' -derivedDataPath "${DERIVED:-$PWD/build/test}" -jobs 4 >"$dir/log" 2>&1 && ok=0 || ok=1
+# The size of windows is kept by macOS for each home; that of this one is gone.
+find "$HOME/Library/Preferences" -maxdepth 1 -name 'io.github.aes-gcm.coding.mac.[0-9]*.plist' -newer "$dir/model" -delete 2>/dev/null || true
 grep -E 'error:|✘|↳|Test run with|TEST (SUCCEEDED|FAILED)' "$dir/log" | cut -c1-900 | sort -u
 exit $ok
