@@ -5,3 +5,4 @@ local.properties
 *.jks
 app/.cxx/
 Engine/
+app/src/*/assets/own-models.json

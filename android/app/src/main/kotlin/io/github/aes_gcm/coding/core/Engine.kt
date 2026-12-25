@@ -2,6 +2,7 @@
 // Everything here happens on one thread, one thing after the other: a model in memory cannot do two things at once.
 package io.github.aes_gcm.coding.core
 
+import android.content.Context
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -172,7 +173,8 @@ object Gemma {
 
 /** llama.cpp, as far as it is needed (app/src/main/cpp/engine.cpp). A handle is 0 when something did not work. */
 internal object Native {
-    external fun open(path: String, room: Int, batch: Int): Long
+    external fun begin(folder: String)
+    external fun open(path: String, room: Int, batch: Int, threads: Int): Long
     external fun why(): String
     external fun close(h: Long)
     external fun architecture(h: Long): String
@@ -205,7 +207,8 @@ class Engine {
     suspend fun wake(f: File, room: Int) = withContext(thread) {
         if (file == f && h != 0L) return@withContext
         end()
-        h = Native.open(f.path, room, MOST)
+        // As many as there are fast cores in most phones: more of them only wait for the slow ones.
+        h = Native.open(f.path, room, MOST, (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4))
         if (h == 0L) throw Failure(if (Native.why() == "model") "The model could not be opened. Delete it in Settings and download it again." else "There is not enough free memory for this model right now.")
         script = Script.of(Native.architecture(h)) ?: run { end(); throw Failure("This app does not know how to talk to this model.") }
         file = f
@@ -388,6 +391,12 @@ class Engine {
         /** Longer answers of a small model go round in circles. */
         private const val LONGEST = 4096
         /** Built without llama.cpp, or on a phone of another kind: then nothing of it is shown. */
-        val there: Boolean by lazy { try { System.loadLibrary("engine"); true } catch (_: UnsatisfiedLinkError) { false } }
+        var there = false
+            private set
+
+        fun begin(context: Context) {
+            if (there) return
+            there = try { System.loadLibrary("engine"); Native.begin(context.applicationInfo.nativeLibraryDir); true } catch (_: UnsatisfiedLinkError) { false }
+        }
     }
 }

@@ -21,6 +21,7 @@ android {
         minSdk = 31
         targetSdk = 37
         versionName = version
+        ndk { abiFilters += "arm64-v8a" }
         versionCode = numbers[0] * 10000 + numbers[1] * 100 + numbers[2]
     }
     signingConfigs {
@@ -50,6 +51,9 @@ android {
     androidResources { localeFilters += "en" }
     packaging { resources.excludes += setOf("META-INF/*.version", "META-INF/**/LICENSE*", "META-INF/versions/**", "kotlin/**", "DebugProbesKt.bin", "org/bouncycastle/**") }
     testOptions { unitTests.isReturnDefaultValues = true }
+    // llama.cpp, from android/engine.sh. Unpacked on the phone, as it looks for its parts by itself.
+    sourceSets.getByName("main").jniLibs.directories.add("../Engine/lib")
+    packaging.jniLibs.useLegacyPackaging = true
     sourceSets.getByName("test").resources.directories.add("../../test/fixtures")
 }
 

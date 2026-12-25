@@ -288,7 +288,7 @@ class Tuning(val model: String, val effort: String = "", /** A word of the servi
     }
     val left = @Composable {
         if (talk != null) PlainIcon(R.drawable.ic_close, "Discard what was said", size = 24.dp, tint = C.ink) { voice.cancel() } else if (photos || draws != null || tools != null) Box {
-            PlainIcon(R.drawable.ic_add, "Add photos", size = 26.dp, tint = if (disabled) C.tertiary else C.ink, enabled = !disabled) { menu = true }
+            PlainIcon(R.drawable.ic_add, if (photos) "Add photos" else "More", size = 26.dp, tint = if (disabled) C.tertiary else C.ink, enabled = !disabled) { menu = true }
             val pasted = menu && photos && context.getSystemService(ClipboardManager::class.java).primaryClipDescription?.hasMimeType("image/*") == true
             Menu(menu, { menu = false }, buildList {
                 if (photos) {

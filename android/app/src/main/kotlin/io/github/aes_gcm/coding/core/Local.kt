@@ -39,6 +39,11 @@ import java.util.concurrent.ConcurrentLinkedQueue
 /** `id`: the name of its file. `name`: what people read, and what a chat remembers. */
 data class LocalModel(val id: String, val name: String, val about: String, val address: String, val bytes: Long, val sha256: String) {
     companion object {
+        /** More of them for an app of one's own: assets/own-models.json, which is not in the repository (docs/ANDROID.md). */
+        fun all(context: Context?): List<LocalModel> = known + try {
+            Json.parse(context?.assets?.open("own-models.json")?.use { it.readBytes().decodeToString() } ?: "[]").array.mapNotNull { m -> LocalModel(m["id"].string ?: return@mapNotNull null, m["name"].string ?: "", m["about"].string ?: "", m["address"].string ?: "", m["bytes"].long ?: 0, m["sha256"].string ?: "") }
+        } catch (_: IOException) { emptyList() } catch (_: Failure) { emptyList() }
+
         /** Always one certain version of the file, the same ones as in the iPhone app (ios/App/Core/Local.swift). */
         val known = listOf(
             LocalModel("gemma-4-e2b", "Gemma 4 E2B", "By Google. For texts, translations and questions, in many languages.",
@@ -49,7 +54,7 @@ data class LocalModel(val id: String, val name: String, val about: String, val a
     }
 }
 
-@Stable class LocalModels(private val context: Context?, files: File, private val scope: CoroutineScope, val all: List<LocalModel> = LocalModel.known, private val piece: Long = 64L shl 20, private val engine: Engine = Engine()) : OnPhone {
+@Stable class LocalModels(private val context: Context?, files: File, private val scope: CoroutineScope, val all: List<LocalModel> = LocalModel.all(context), private val piece: Long = 64L shl 20, private val engine: Engine = Engine()) : OnPhone {
     sealed interface State {
         data object None : State
         data class Loading(val got: Long) : State
@@ -73,7 +78,10 @@ data class LocalModel(val id: String, val name: String, val about: String, val a
     val busy: Boolean get() = answers > 0
     private var rest: Job? = null
 
-    init { for (m in all) states[m.id] = if (file(m, "gguf").exists()) State.Ready else have(m).let { if (it.isEmpty()) State.None else if (it.size == pieces(m)) State.Checking else State.Paused(it.size * piece) } }
+    init {
+        context?.let(Engine::begin)
+        for (m in all) states[m.id] = if (file(m, "gguf").exists()) State.Ready else have(m).let { if (it.isEmpty()) State.None else if (it.size == pieces(m)) State.Checking else State.Paused(it.size * piece) }
+    }
 
     val ready: List<LocalModel> get() = all.filter { states[it.id] == State.Ready }
     override val names: List<String> get() = if (possible) ready.map { it.name } else emptyList()

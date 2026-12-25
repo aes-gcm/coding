@@ -171,7 +171,7 @@ import java.util.Locale
                 }
             }
         }
-        Text("These models run on this phone: without internet, for free, and nothing you write leaves it. They know less than large ones, see no photos, and need a phone with 8 GB of memory or more. The memory is used only while they work. Download them over Wi-Fi; it goes on while the app is closed.", Modifier.padding(horizontal = 18.dp), C.secondary, style = T.footnote)
+        Text("These models run on this phone: without internet, for free, and nothing you write leaves it. They know less than large ones, see no photos, and need a phone with 8 GB of memory or more. The memory is used only while they work. Download them over Wi-Fi; it goes on when you leave the app.", Modifier.padding(horizontal = 18.dp), C.secondary, style = T.footnote)
     }
 }
 

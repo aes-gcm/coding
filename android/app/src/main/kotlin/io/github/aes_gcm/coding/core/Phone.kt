@@ -217,7 +217,8 @@ sealed interface Route {
         val left = lockIfLeft()
         scope.launch { findFolder() }
         if (!left) hosts.forEach { it.wake() }
-        if (half == Half.code) scope.launch { unlock(auto = true) }
+        // Not in the middle of something else, such as a panel of Android for a folder.
+        if (half == Half.code && (path.isEmpty() || path.last() is Route.TalkWith)) scope.launch { unlock(auto = true) }
         tellActive()
     }
 

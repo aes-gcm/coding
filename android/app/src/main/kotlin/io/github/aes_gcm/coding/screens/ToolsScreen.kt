@@ -270,6 +270,9 @@ import kotlinx.coroutines.launch
 
 // ---- the folder that outlives the app -----------------------------------------------------------------------------
 
+/** Where the panel of Android begins: the top of the storage itself cannot be chosen. */
+private val DOCUMENTS = android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Documents")
+
 @Composable fun KeepScreen(back: () -> Unit) {
     val phone = LocalPhone.current
     val context = LocalContext.current
@@ -296,18 +299,18 @@ import kotlinx.coroutines.launch
                 words("Your chats${if (keep.hasPassword) " and services" else ""} stay on this phone when you delete the app, in the folder \"${keep.root?.shown}\".")
             }
             Group(foot = if (keep.hasPassword) "Services with their keys, tools and memory are in the folder too, closed with your password. Without it nobody can open them, and nobody can find it out for you." else "Services with their keys, tools and memory are not kept. Choose a password, and they are in the folder too, closed with it.") { button(if (keep.hasPassword) "Change the password" else "Keep the services too", !busy, busy = busy) { asking = false } }
-            Group { button("Choose another folder", !busy) { picker.launch(null) } }
+            Group { button("Choose another folder", !busy) { picker.launch(DOCUMENTS) } }
         } else if (keep.chosen) {
             Group(foot = keep.lost?.let { "Why: $it" }) {
-                explain("The folder \"${Keep.NAME}\" cannot be opened any more. Open it again, and everything in it is used as before.", "Tap the button below", "Go to the folder in which \"${Keep.NAME}\" is", "Tap Use this folder")
-                button("Open the folder", !busy, strong = true, busy = busy) { picker.launch(null) }
+                explain("The folder \"${Keep.NAME}\" cannot be opened any more. Open it again, and everything in it is used as before.", "Tap the button below", "Go to the folder in which \"${Keep.NAME}\" is", "Tap Use this folder, then Allow")
+                button("Open the folder", !busy, strong = true, busy = busy) { picker.launch(DOCUMENTS) }
             }
         } else {
             Group(foot = "It makes the folder \"${Keep.NAME}\" there. Whoever can read the files of this phone can read the chats in it.") {
-                explain("Off: when you delete the app, everything in it is deleted too. Turn it on, and your chats, and services if you like, also stay in a folder of this phone.", "Tap the button below", "Choose a folder, such as Documents, or make a new one", "Tap Use this folder")
-                button("Turn on and choose the place", !busy, strong = true, busy = busy) { picker.launch(null) }
+                explain("Off: when you delete the app, everything in it is deleted too. Turn it on, and your chats, and services if you like, also stay in a folder of this phone.", "Tap the button below", "Android shows the folder Documents; go to another one if you like", "Tap Use this folder, then Allow")
+                button("Turn on and choose the place", !busy, strong = true, busy = busy) { picker.launch(DOCUMENTS) }
             }
-            Group(foot = "If \"${Keep.NAME}\" is on this phone already: choose the folder it is in, and everything in it is used again.") { button("Open a folder from before", !busy) { picker.launch(null) } }
+            Group(foot = "If \"${Keep.NAME}\" is on this phone already: choose the folder it is in, and everything in it is used again.") { button("Open a folder from before", !busy) { picker.launch(DOCUMENTS) } }
         }
         if (keep.chosen) Group(foot = "Turn it off before you delete the app if nothing shall be left on this phone.") {
             sure("Turn off", if (keep.root == null) "The app forgets the folder. If it is still there, delete it yourself." else "The folder \"${Keep.NAME}\" is deleted. Everything stays in the app, and goes together with it when you delete the app.", if (keep.root == null) "Turn off" else "Turn off and delete the folder", !busy) {
