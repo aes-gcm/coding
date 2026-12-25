@@ -29,6 +29,8 @@ export interface SessionSummary {
   asks: Array<'permission' | 'question' | 'plan'>;
   started: number;
   chatId?: string;
+  /** "app": in a window of the macOS app; otherwise in a terminal. */
+  place?: 'app';
   /** false: it runs an older coding and can only be restarted. */
   control: boolean;
 }

@@ -168,6 +168,7 @@ export class Hub {
           asks: s?.asks.map((a) => a.kind) ?? [],
           started: e.rec.started,
           ...(chatId ? { chatId } : {}),
+          ...(e.rec.place ? { place: e.rec.place } : {}),
           // Being connected to counts: it may only just have started.
           control: !!e.client || e.connecting || !!readEndpoint(sid),
         };

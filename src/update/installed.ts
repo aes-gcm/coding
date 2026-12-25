@@ -88,10 +88,15 @@ export const nodeIsEnough = (r: Release): boolean => compareVersions(process.ver
 /** Download a release, try it, and make it the one that starts next. */
 export async function install(root: string, r: Release, s: Source = {}): Promise<void> {
   if (!nodeIsEnough(r)) throw new Error(`coding ${r.version} needs Node.js ${r.node} or newer; this is ${process.versions.node}. Run the installer again: it brings its own.`);
+  await put(root, r.version, async () => openArchive(r, await get(`${s.base ?? RELEASES}/download/v${r.version}/${r.file}`, s, 100 * 1024 * 1024)));
+}
+
+/** Put the files of a version in their place, if they are not there yet, and make it the one that starts next. */
+export async function put(root: string, version: string, bring: () => Promise<Map<string, { data: Uint8Array; run: boolean }>>): Promise<void> {
   const versions = join(root, 'versions');
-  const place = join(versions, r.version);
+  const place = join(versions, version);
   if (!existsSync(join(place, 'bin', 'coding.js'))) {
-    const files = openArchive(r, await get(`${s.base ?? RELEASES}/download/v${r.version}/${r.file}`, s, 100 * 1024 * 1024));
+    const files = await bring();
     // Made next to its place and moved there whole: several sessions may do this at once.
     const made = join(versions, `.new-${randomBytes(6).toString('hex')}`);
     try {
@@ -102,7 +107,7 @@ export async function install(root: string, r: Release, s: Source = {}): Promise
         if (f.run) chmodSync(to, 0o755);
       }
       const says = await run(join(made, 'bin', 'coding.js'));
-      if (says !== r.version) throw new Error(`coding ${r.version} does not start on this computer. Nothing was changed.`);
+      if (says !== version) throw new Error(`coding ${version} does not start on this computer. Nothing was changed.`);
       try {
         renameSync(made, place);
       } catch (e) {
@@ -116,8 +121,8 @@ export async function install(root: string, r: Release, s: Source = {}): Promise
   const kind = join(root, 'package.json');
   if (read(kind) !== MODULE) atomicWrite(kind, MODULE);
   if (read(launcherOf(root)) !== LAUNCHER) atomicWrite(launcherOf(root), LAUNCHER, 0o755);
-  atomicWrite(join(root, 'current'), `${r.version}\n`);
-  tidy(root, r.version);
+  atomicWrite(join(root, 'current'), `${version}\n`);
+  tidy(root, version);
 }
 
 const read = (f: string): string | undefined => {

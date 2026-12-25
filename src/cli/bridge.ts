@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { paths } from '../config/paths.js';
 import { loadConfig } from '../config/config.js';
 import { ChatStore } from '../store/chats.js';
-import { sessionArgv, openSessionWindow, ttyOfPid, closeTerminalWindow, runInTerminalTab, type TerminalKind } from '../agent/windows.js';
+import { sessionArgs, sessionArgv, openSessionWindow, ttyOfPid, closeTerminalWindow, runInTerminalTab, type TerminalKind } from '../agent/windows.js';
 import {
   identifyCaller,
   listLive,
@@ -19,14 +19,17 @@ import {
   findTarget,
   mailboxDir,
   setListening,
-  requestStop,
+  stopSession,
   type Mail,
   type PeerRecord,
   type LiveRecord,
 } from '../store/live.js';
 import { readConversation, sessionHeader, peerHeader, tilde } from '../bridge/read.js';
+import { openInApp } from '../window/door.js';
 import { bridgeGuide } from '../bridge/guide.js';
 import { ancestors, processTableSync } from '../util/processes.js';
+
+export { stopSession };
 
 export const BRIDGE_COMMANDS = ['sessions', 'read', 'send', 'inbox', 'bridge', 'spawn', 'close', 'restart'] as const;
 
@@ -50,6 +53,7 @@ export interface BridgeIO {
   ancestors?: () => Set<number>;
   /** How long a Windows session gets to stop by itself before it is killed, ms. */
   stopGraceMs?: number;
+  openInApp?: typeof openInApp;
   runInTab?: (tty: string, argv: string[], cwd: string) => 'ok' | 'busy' | 'none';
   closeWindow?: (tty: string | undefined) => void;
 }
@@ -257,47 +261,6 @@ function ancestorPids(): Set<number> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-function pidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === 'EPERM';
-  }
-}
-
-/**
- * Stop a session and wait until it is gone; an error message if it could not be stopped. SIGTERM, then SIGKILL. On
- * Windows process.kill is TerminateProcess: no cleanup, exit code 1, and the tab stays open on an error; so the
- * session is first asked to stop by itself (requestStop), which closes its Windows Terminal tab, and killed only if
- * it does not.
- */
-export async function stopSession(r: LiveRecord, io: Pick<BridgeIO, 'stopGraceMs'> = {}, ticks = 40): Promise<string | null> {
-  const gone = () => !listLive().some((x) => x.id === r.id);
-  if (process.platform === 'win32') {
-    // Gone means the process too: its record goes while it is still exiting.
-    const ended = () => gone() && !pidAlive(r.pid);
-    requestStop(r.id);
-    const deadline = Date.now() + (io.stopGraceMs ?? 6000);
-    while (!ended() && Date.now() < deadline) await sleep(125);
-    if (ended()) return null;
-    try {
-      process.kill(r.pid);
-    } catch (e) {
-      if (!gone()) return (e as Error).message;
-    }
-    for (let i = 0; i < 16 && !ended(); i++) await sleep(125);
-    return null;
-  }
-  try {
-    process.kill(r.pid, 'SIGTERM');
-  } catch (e) {
-    return (e as Error).message;
-  }
-  for (let i = 0; i < ticks && !gone(); i++) await sleep(125);
-  return null;
-}
-
 /**
  * Stop a session and open its chat again with the coding there is now: same chat, title, folder and address.
  * It waits for the running turn to end unless --now. A session the user started in their own Terminal window
@@ -341,18 +304,20 @@ async function restartOne(r: LiveRecord, f: Flags, io: BridgeIO, callerCwd: stri
   // A chat without a message yet is not on disk: it comes back as a new chat with the same name.
   const saved = !!ChatStore.open(r.chatId)?.exists;
   const title = r.title && r.title !== 'New chat' ? r.title : undefined;
-  const cmd = sessionArgv({
+  const again = {
     ...(saved ? { resume: r.chatId } : title ? { name: title } : {}),
     address: r.name,
     spawn: token,
     ...(r.spawnedBy ? { spawnedBy: r.spawnedBy } : {}),
-  });
+  };
+  const cmd = sessionArgv(again);
   if (!cmd) {
     io.err(`coding restart: ${label} is stopped, but the coding command cannot be found to start it again: coding -r ${r.chatId}`);
     return false;
   }
-  let how = '';
-  if (tty && !r.spawnedBy) {
+  // It was in a window of the macOS app, and comes back there.
+  let how = r.place === 'app' && (io.openInApp ?? openInApp)({ cwd: r.cwd, ...sessionArgs(again) }) ? 'the coding app' : '';
+  if (!how && tty && !r.spawnedBy) {
     const run = io.runInTab ?? runInTerminalTab;
     for (let i = 0; i < 20; i++) {
       const res = run(tty, cmd.argv, r.cwd);

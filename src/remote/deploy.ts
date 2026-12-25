@@ -24,7 +24,7 @@ function run(cmd: string, args: string[], cwd: string, o: { input?: string; show
   return new Promise((resolve, reject) => {
     // npm is a script there, which only a shell starts. Its arguments are ours alone.
     const shell = process.platform === 'win32' && cmd === 'npm';
-    const p = spawn(cmd, args, { cwd, shell, stdio: [o.input === undefined ? 'inherit' : 'pipe', 'pipe', 'pipe'], env: { ...process.env, PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ''}`, WRANGLER_SEND_METRICS: 'false', FORCE_COLOR: '0' } });
+    const p = spawn(cmd, args, { cwd, shell, stdio: [o.input !== undefined ? 'pipe' : process.stdin.isTTY ? 'inherit' : 'ignore', 'pipe', 'pipe'], env: { ...process.env, PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ''}`, WRANGLER_SEND_METRICS: 'false', FORCE_COLOR: '0' } });
     let out = '';
     for (const s of [p.stdout!, p.stderr!]) {
       s.on('data', (d: Buffer) => {

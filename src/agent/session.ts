@@ -6,7 +6,7 @@ import { loadConfig, type Config, type LoadedConfig, type PermissionMode } from 
 import { resolveModel, listModelRefs, effortChoices, type ResolvedModel } from '../config/models.js';
 import { emptyUsage, type Effort, type Message, type Usage } from '../core/types.js';
 import { ChatStore, newChatMeta, replay, listChats, forkChat, type ChatMeta, type Todo } from '../store/chats.js';
-import { LiveSession, listLive, listPeers, peerState, deliver, mailId, USER_TERMINAL, type Mail } from '../store/live.js';
+import { LiveSession, listLive, listPeers, peerState, deliver, mailId, stopSession, USER_TERMINAL, type Mail } from '../store/live.js';
 import { readConversation } from '../bridge/read.js';
 import { addHistory } from '../store/history.js';
 import { Agent, type AgentEvent, type PermissionAnswer, type PermissionRequest } from './agent.js';
@@ -24,9 +24,12 @@ import { setGlobalProxy } from '../net/http.js';
 import { newId } from '../util/fsx.js';
 import type { RunMeta } from '../store/runs.js';
 import { effectiveLimit, compactTrigger, estimateMessage } from './compact.js';
-import { shells } from '../tools/bash.js';
+import { shells, OutputBuffer, userShell } from '../tools/bash.js';
+import { stripAnsi } from '../tui/ansi.js';
+import { spawn } from 'node:child_process';
 import { Asks, permissionBody } from './asks.js';
 import { ControlServer } from '../control/server.js';
+import { shellText, splitShells } from '../control/view.js';
 
 /**
  * MCP servers as the current model should run them. Cua Driver (the computer-use server picked in
@@ -111,7 +114,9 @@ export type SessionEvent =
   | { type: 'busy'; busy: boolean }
   | { type: 'mail'; mail: Mail }
   | { type: 'todos'; todos: Todo[] }
-  | { type: 'agent_delivered'; run: RunMeta };
+  | { type: 'agent_delivered'; run: RunMeta }
+  /** `!command` in a window: the user's own command, not the agent's. */
+  | { type: 'shell'; phase: 'start' | 'progress' | 'end'; id: string; command: string; text?: string; code?: number | null; ms?: number };
 
 export interface SessionOptions {
   cwd: string;
@@ -126,6 +131,8 @@ export interface SessionOptions {
   live?: boolean;
   /** Title of a new chat, locked (coding --name). */
   name?: string;
+  /** Where it is shown (LiveRecord.place). A window needs the control channel, also without messaging. */
+  place?: 'app';
   systemPrompt?: string;
   appendSystemPrompt?: string;
   mcpFactory?: (config: Config, cwd: string) => McpLike;
@@ -270,6 +277,7 @@ export class Session {
         this.notices.push(`The chat's directory ${chat.meta.cwd} no longer exists; working in ${this.cwd}.`);
       }
     }
+    if (chat && !o.fork) await this.takeOver(chat.meta.id);
     // A chat open in another terminal is continued as a copy: one writer per chat file.
     if (chat && (o.fork || listLive().some((r) => r.chatId === chat!.meta.id && r.pid !== process.pid))) {
       const copy = forkChat(chat.meta.id, o.fork ? undefined : `${chat.meta.title}`);
@@ -326,7 +334,7 @@ export class Session {
       });
     }
 
-    if (o.live !== false && cfg.messaging.enabled) {
+    if (o.live !== false && (cfg.messaging.enabled || o.place)) {
       try {
         // A session that `coding spawn` opened says so, once (its own children must not inherit it).
         const spawn = process.env.CODING_SPAWN || undefined;
@@ -342,8 +350,9 @@ export class Session {
           ...(spawn ? { spawn } : {}),
           ...(spawnedBy ? { spawnedBy } : {}),
           ...(address ? { name: address } : {}),
+          ...(o.place ? { place: o.place } : {}),
         });
-        this.live.onMail = (m) => this.onMail(m);
+        this.live.onMail = (m) => this.config.messaging.enabled && this.onMail(m);
       } catch {
         this.live = null;
       }
@@ -419,10 +428,26 @@ export class Session {
     }
   }
 
+  /**
+   * A chat has one session, wherever it is shown. One that rests in the macOS app moves here, and its window shows this
+   * session from then on; one that is at work there is not torn away. The app itself never starts a second session: it
+   * shows the one in the terminal.
+   */
+  private async takeOver(chatId: string): Promise<void> {
+    const r = listLive().find((x) => x.chatId === chatId && x.pid !== process.pid);
+    if (!r) return;
+    if (this.opts.place) throw new SessionError(r.place ? 'This chat is open already.' : 'This chat is open in a terminal.');
+    if (r.place !== 'app') return;
+    if (r.busy) throw new SessionError('This chat is at work in the coding app. Write to it there, or open it here when it is done (--fork continues in a copy).');
+    await stopSession(r);
+  }
+
   // ---- tools & host -------------------------------------------------------------
 
   private makeHost(): ToolHost {
     const self = this;
+    // A session in a window is in the registry also when messaging is off; its agent does not talk to others then.
+    const talks = this.config.messaging.enabled ? this.live : null;
     return {
       get config() {
         return self.config;
@@ -450,17 +475,17 @@ export class Session {
         : undefined,
       spawnAgent: (req, sig, callId) => this.subagents.spawn(req, sig, callId),
       stopAgent: (id) => this.subagents.stop(id),
-      listSessions: this.live ? () => this.live!.others().map((r) => ({ id: r.id, name: r.name, cwd: r.cwd, pid: r.pid, busy: r.busy, updated: r.updated, title: r.title })) : undefined,
+      listSessions: talks ? () => this.live!.others().map((r) => ({ id: r.id, name: r.name, cwd: r.cwd, pid: r.pid, busy: r.busy, updated: r.updated, title: r.title })) : undefined,
       nameSession: (name) => {
         this.rename(name);
         return { title: this.chat.meta.title, address: this.live?.record.name };
       },
-      selfSession: this.live ? () => ({ id: this.live!.id, name: this.live!.record.name, title: this.chat.meta.title }) : undefined,
-      listPeers: this.live
+      selfSession: talks ? () => ({ id: this.live!.id, name: this.live!.record.name, title: this.chat.meta.title }) : undefined,
+      listPeers: talks
         ? () => listPeers().filter((p) => peerState(p) !== 'offline').map((p) => ({ name: p.name, agent: p.agent, cwd: p.cwd, state: peerState(p), canRead: !!p.transcript }))
         : undefined,
-      readSession: this.live ? (target, last) => readConversation(target, { last, exclude: this.live?.id }) : undefined,
-      sendMessage: this.live
+      readSession: talks ? (target, last) => readConversation(target, { last, exclude: this.live?.id }) : undefined,
+      sendMessage: talks
         ? (to, text) => {
             const r = this.live!.send(to, text);
             if (r.ok && r.target) {
@@ -805,6 +830,59 @@ export class Session {
     await this.submit({ text, display: `/${name}${args ? ' ' + args : ''}`, images: [] });
   }
 
+  private shellRuns = new Set<() => void>();
+  get shellRunning(): boolean {
+    return this.shellRuns.size > 0;
+  }
+  stopShells(): void {
+    for (const stop of this.shellRuns) stop();
+  }
+
+  /**
+   * `!command` for a window: run in the user's shell without holding anything up. Everybody who looks sees its output as
+   * it comes; the agent gets it with the next message, or at its next step.
+   */
+  runShell(command: string): Promise<number | null> {
+    const shell = userShell(this.config.bash.shell);
+    const id = newId('sh');
+    const started = Date.now();
+    this.emit({ type: 'shell', phase: 'start', id, command });
+    const child = spawn(shell, ['-c', command], { cwd: this.cwd, env: { ...process.env, PAGER: 'cat', GIT_PAGER: 'cat', GIT_TERMINAL_PROMPT: '0' }, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true });
+    const buf = new OutputBuffer();
+    let told = 0;
+    const onData = (d: Buffer) => {
+      buf.push(d);
+      if (Date.now() - told < 150) return;
+      told = Date.now();
+      this.emit({ type: 'shell', phase: 'progress', id, command, text: stripAnsi(buf.last(4000)) });
+    };
+    child.stdout.on('data', onData);
+    child.stderr.on('data', onData);
+    const stop = () => {
+      try {
+        if (process.platform === 'win32') child.kill();
+        else process.kill(-child.pid!, 'SIGTERM');
+      } catch { /* gone */ }
+    };
+    this.shellRuns.add(stop);
+    const late = setTimeout(stop, this.config.bash.timeoutMs);
+    return new Promise((resolve) => {
+      let over = false;
+      const end = (code: number | null, said?: string) => {
+        if (over) return;
+        over = true;
+        clearTimeout(late);
+        this.shellRuns.delete(stop);
+        const all = said ?? stripAnsi(buf.text());
+        this.agent.inject(shellText(command, all, code), 'system');
+        this.emit({ type: 'shell', phase: 'end', id, command, text: all, code, ms: Date.now() - started });
+        resolve(code);
+      };
+      child.on('error', (e) => end(null, e.message));
+      child.on('close', (code) => end(code));
+    });
+  }
+
   // ---- settings -----------------------------------------------------------------
 
   setMode(mode: PermissionMode): void {
@@ -954,7 +1032,7 @@ export class Session {
     const pts: Array<{ id: string; text: string; ts: number; files: number }> = [];
     for (const m of this.display) {
       if (m.role !== 'user' || m.compactSummary) continue;
-      const t = m.display ?? m.parts.filter((p) => p.type === 'text' && !p.synthetic).map((p) => (p as { text: string }).text).join('\n');
+      const t = splitShells(m.display ?? m.parts.filter((p) => p.type === 'text' && !p.synthetic).map((p) => (p as { text: string }).text).join('\n')).text;
       if (!t || t.startsWith('[Request interrupted')) continue;
       if (m.parts.every((p) => p.type === 'tool_result' || (p.type === 'text' && p.synthetic))) continue;
       pts.push({ id: m.id, text: t, ts: m.ts, files: 0 });
@@ -1003,7 +1081,7 @@ export class Session {
     }
     let prompt: string | undefined;
     if (opts.conversation && target) {
-      prompt = target.display ?? target.parts.filter((p) => p.type === 'text' && !p.synthetic).map((p) => (p as { text: string }).text).join('\n');
+      prompt = splitShells(target.display ?? target.parts.filter((p) => p.type === 'text' && !p.synthetic).map((p) => (p as { text: string }).text).join('\n')).text;
       this.chat.append({ t: 'rewind', ts: Date.now(), to: msgId });
       const r = replay(this.chat.events());
       this.display = r.display;
@@ -1117,6 +1195,7 @@ export class Session {
   async close(): Promise<void> {
     try {
       this.agent.interrupt();
+      this.stopShells();
       this.subagents.cancelAll();
       this.chat.saveMeta();
     } catch { /* ignore */ }

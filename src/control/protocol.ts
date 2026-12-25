@@ -45,6 +45,36 @@ export interface SessionState {
   /** Tokens in context, and the limit. */
   context: { used: number; limit: number };
   agents: Array<{ id: string; description: string; started: number; toolCalls: number }>;
+  /** What the chat has cost so far, in USD; only when the prices of its model are known. */
+  cost?: number;
+  /** Commands that go on in the background. */
+  shells?: number;
+  /** The command that runs now can be moved to the background. */
+  movable?: boolean;
+  /** A command of the user's own runs (the request `shell`). */
+  shell?: boolean;
+}
+
+/** Everything there is to say about a session: what /context, /cost, /status, /mcp, /agents and /bashes show. */
+export interface SessionInfo {
+  context: { used: number; limit: number; window: number; trigger: number; mode: string; system: number; tools: number; mcp: number; messages: number; messageCount: number };
+  usage: { input: number; cacheRead: number; cacheWrite: number; output: number; reasoning: number; cost: number };
+  /** Whether the prices of the model are known. */
+  priced: boolean;
+  byModel: Array<{ model: string; kind: string; input: number; cacheRead: number; output: number; cost: number }>;
+  workMs: number;
+  prompts: number;
+  model: { name: string; id: string; group: string; provider: string; address: string; format: string };
+  proxy: string;
+  address: string;
+  chatId: string;
+  mcp: Array<{ name: string; state: string; error?: string; tools: number; log: string }>;
+  shells: Array<{ id: string; command: string; description?: string; running: boolean; exitCode: number | null; started: number }>;
+  /** Of this chat: those that run and those that are done, the newest first. */
+  agents: Array<{ id: string; description: string; type: string; status: string; started: number; finished?: number; toolCalls: number }>;
+  /** Kinds of agents it may start. */
+  kinds: Array<{ name: string; description: string; source: string }>;
+  settings: string[];
 }
 
 export interface Snapshot {
@@ -94,6 +124,26 @@ export interface Requests {
   history: { p: { epoch: string; before: number; limit?: number }; r: { start: number; items: ViewItem[] } };
   detail: { p: { id: string }; r: Detail };
   stopAgent: { p: { id: string }; r: null };
+
+  // What only the terminal could do before, for a window on this computer. Devices that are linked over the network cannot
+  // ask for these (SESSION_METHODS in remote/host.ts). A session of an older coding answers "Unknown request".
+  /** `!command`; the answer comes when it has ended. */
+  shell: { p: { command: string }; r: { code: number | null } };
+  rewindPoints: { p: Record<string, never>; r: Array<{ id: string; text: string; ts: number; files: number }> };
+  rewind: { p: { id: string; code: boolean; conversation: boolean }; r: { restored: string[]; prompt?: string } };
+  newChat: { p: Record<string, never>; r: null };
+  /** Go on in a copy of this chat. */
+  fork: { p: Record<string, never>; r: { title: string } };
+  info: { p: Record<string, never>; r: SessionInfo };
+  /** The chat as Markdown, and a name for the file. */
+  export: { p: Record<string, never>; r: { name: string; text: string } };
+  /** The settings were changed; `mcp`: the servers too; `instructions`: a file with instructions. */
+  reload: { p: { mcp?: boolean; instructions?: boolean }; r: null };
+  mcpReconnect: { p: { name: string }; r: null };
+  /** Move the running command to the background. */
+  background: { p: Record<string, never>; r: { moved: boolean } };
+  shellOutput: { p: { id: string }; r: { text: string; running: boolean; exitCode: number | null } };
+  killShell: { p: { id: string }; r: null };
 }
 
 export type Method = keyof Requests;

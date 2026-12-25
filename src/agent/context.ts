@@ -77,6 +77,20 @@ export function loadInstructions(cwd: string): InstructionFile[] {
   return out;
 }
 
+/** /memory: the instruction files in use here, and those that could be. */
+export function instructionFiles(cwd: string): { loaded: string[]; more: Array<{ path: string; label: string; desc: string }> } {
+  const root = gitRoot(cwd) ?? cwd;
+  return {
+    loaded: loadInstructions(cwd).map((f) => f.path),
+    more: [
+      { path: join(root, 'AGENTS.md'), label: 'Project instructions', desc: 'shared with the team (commit it)' },
+      { path: join(cwd, 'AGENTS.md'), label: 'This folder', desc: 'applies when working in this folder' },
+      { path: join(root, 'CLAUDE.local.md'), label: 'Project, private', desc: 'your own notes for this project (gitignore it)' },
+      { path: paths.instructions, label: 'Global instructions', desc: 'apply to every project' },
+    ],
+  };
+}
+
 function listMarkdown(dir: string, prefix = ''): Array<{ name: string; path: string }> {
   const out: Array<{ name: string; path: string }> = [];
   let entries: string[];

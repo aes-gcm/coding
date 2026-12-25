@@ -11,7 +11,8 @@ import { paths } from '../config/paths.js';
 import { ChatStore, deleteChat, listChats, replay } from '../store/chats.js';
 import { listLive } from '../store/live.js';
 import { builtinTools } from '../tools/registry.js';
-import { closeTerminalWindow, openSessionWindow, sessionArgv, ttyOfPid, type TerminalKind } from '../agent/windows.js';
+import { closeTerminalWindow, openSessionWindow, sessionArgs, sessionArgv, ttyOfPid, type NewSession, type TerminalKind } from '../agent/windows.js';
+import { openInApp } from '../window/door.js';
 import { bridgeCommand, stopSession } from '../cli/bridge.js';
 import { ViewLog, type Detail } from '../control/view.js';
 import type { ChatSummary, HostRequests } from './api.js';
@@ -19,6 +20,9 @@ import type { Hub } from './hub.js';
 import { forPowerShell } from '../util/win.js';
 
 export type OpenWindow = typeof openSessionWindow;
+/** Asks the macOS app, when it runs: a session that a phone wants opens there and not in a terminal. */
+export type AskApp = (o: NewSession, cwd: string) => boolean;
+const askApp: AskApp = (o, cwd) => openInApp({ cwd, ...sessionArgs(o) });
 
 const START_MS = 45_000;
 const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
@@ -51,7 +55,7 @@ export class Actions {
   private opening = new Set<string>();
   private view: { id: string; updated: number; log: ViewLog; title: string; cwd: string } | null = null;
 
-  constructor(private hub: Hub, private open_: OpenWindow = openWindow) {}
+  constructor(private hub: Hub, private open_: OpenWindow = openWindow, private app: AskApp = open_ === openWindow ? askApp : () => false) {}
 
   chats(p: HostRequests['chats']['p']): HostRequests['chats']['r'] {
     const words = String(p.q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
@@ -143,12 +147,13 @@ export class Actions {
     if (p.model !== undefined) rememberChoice({ model: String(p.model) });
     const name = typeof p.name === 'string' ? p.name.trim().slice(0, 100) : '';
     const token = randomBytes(6).toString('hex');
-    const cmd = sessionArgv({ spawn: token, ...(chat ? { resume: chat } : {}), ...(name ? { name } : {}), ...(p.model ? { model: String(p.model) } : {}) });
+    const o: NewSession = { spawn: token, ...(chat ? { resume: chat } : {}), ...(name ? { name } : {}), ...(p.model ? { model: String(p.model) } : {}) };
+    const cmd = sessionArgv(o);
     if (!cmd) throw new Error('The coding command was not found on the computer.');
     if (chat) this.opening.add(chat);
     let sid: string | null;
     try {
-      const w = this.open_(cmd, name || 'coding', cwd, config.watch.terminal);
+      const w = this.app(o, cwd) ? { ok: true, how: 'window of the coding app' } : this.open_(cmd, name || 'coding', cwd, config.watch.terminal);
       if (!w.ok) throw new Error(`No terminal window could be opened (${w.how}).`);
       sid = await this.hub.started(token, START_MS);
       if (!sid) throw new Error(`A ${w.how} opened on the computer, but coding did not start in it.`);

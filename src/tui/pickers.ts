@@ -17,8 +17,9 @@ import { listRuns, readRun, type RunMeta } from '../store/runs.js';
 import { shells } from '../tools/bash.js';
 import { openWatchWindow } from '../agent/windows.js';
 import { SEARCH_NAMES, SEARCH_SITES, SearchKeyError, searchKey, serperAccount } from '../tools/web.js';
-import { loadInstructions, gitRoot } from '../agent/context.js';
-import { paths, HOME } from '../config/paths.js';
+import { instructionFiles } from '../agent/context.js';
+import { serverFrom } from '../mcp/add.js';
+import { paths } from '../config/paths.js';
 import { renderMarkdown } from './markdown.js';
 
 // ---- promise helpers ------------------------------------------------------------------------
@@ -937,32 +938,6 @@ async function mcpActions(app: App, name: string): Promise<void> {
   }
 }
 
-/** Split a command line into argv (handles quotes). */
-export function splitArgs(s: string): string[] {
-  const out: string[] = [];
-  let cur = '';
-  let q: string | null = null;
-  let any = false;
-  for (let i = 0; i < s.length; i++) {
-    const ch = s[i]!;
-    if (q) {
-      if (ch === q) q = null;
-      else if (ch === '\\' && q === '"' && i + 1 < s.length) cur += s[++i];
-      else cur += ch;
-    } else if (ch === '"' || ch === "'") {
-      q = ch;
-      any = true;
-    } else if (/\s/.test(ch)) {
-      if (cur || any) out.push(cur);
-      cur = '';
-      any = false;
-    } else if (ch === '\\' && i + 1 < s.length) cur += s[++i];
-    else cur += ch;
-  }
-  if (cur || any) out.push(cur);
-  return out;
-}
-
 async function addMcpServer(app: App): Promise<void> {
   const s = app.session!;
   const spec = await promptText(app, {
@@ -971,19 +946,8 @@ async function addMcpServer(app: App): Promise<void> {
     placeholder: 'command or URL',
   });
   if (!spec?.trim()) return;
-  const t = spec.trim();
-  let cfg: McpServerConfig;
-  let guess: string;
-  if (/^https?:\/\//.test(t)) {
-    cfg = { type: /\/sse\/?$/.test(t) ? 'sse' : 'http', url: t };
-    guess = new URL(t).hostname.replace(/^(www|mcp|api)\./, '').split('.')[0] ?? 'server';
-  } else {
-    const argv = splitArgs(t);
-    cfg = { command: argv[0]!, args: argv.slice(1) };
-    const pkg = argv.slice(1).find((a) => !a.startsWith('-')) ?? argv[0]!;
-    guess = pkg.replace(/^@[^/]+\//, '').replace(/^(mcp-server-|server-)/, '').replace(/[-_]?mcp$/, '').replace(/@.*$/, '') || 'server';
-  }
-  const name = await promptText(app, { title: 'Server name', initial: guess.replace(/[^A-Za-z0-9_-]/g, '-') });
+  const { config: cfg, name: guess } = serverFrom(spec);
+  const name = await promptText(app, { title: 'Server name', initial: guess });
   if (!name?.trim()) return;
   const global = loadConfig(s.cwd).global;
   setGlobalKey('mcpServers', { ...((global.mcpServers as object) ?? {}), [name.trim()]: cfg });
@@ -1302,14 +1266,7 @@ export function pickShells(app: App): void {
 export function pickMemory(app: App): void {
   const s = app.session;
   if (!s) return;
-  const loaded = loadInstructions(s.cwd).map((f) => f.path);
-  const root = gitRoot(s.cwd) ?? s.cwd;
-  const candidates = [
-    { path: join(root, 'AGENTS.md'), label: 'Project instructions', desc: 'shared with the team (commit it)' },
-    { path: join(s.cwd, 'AGENTS.md'), label: 'This folder', desc: 'applies when working in this folder' },
-    { path: join(root, 'CLAUDE.local.md'), label: 'Project, private', desc: 'your own notes for this project (gitignore it)' },
-    { path: join(HOME, 'AGENTS.md'), label: 'Global instructions', desc: 'apply to every project' },
-  ];
+  const { loaded, more: candidates } = instructionFiles(s.cwd);
   const seen = new Set<string>();
   const items: SelectItem<string>[] = [];
   for (const p of loaded) {

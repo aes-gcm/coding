@@ -206,6 +206,19 @@ async function main(): Promise<void> {
     process.exit(await remoteCommand(argv.slice(1), VERSION));
   }
 
+  // For the macOS app (mac/): what works behind its windows, and one session of them.
+  if (argv[0] === '--window-engine') {
+    const { engineCommand } = await import('./window/main.js');
+    process.exit(await engineCommand(VERSION));
+  }
+  if (argv[0] === '--window-session') {
+    const a = parseArgs(argv.slice(1));
+    void refreshCatalog();
+    const { hostedCommand } = await import('./window/session.js');
+    const { runningApp } = await import('./window/door.js');
+    process.exit(await hostedCommand({ version: VERSION, cwd: process.cwd(), attended: () => !!runningApp(), resume: a.resume, fork: a.fork, model: a.model, name: a.name, effort: a.effort, mode: a.mode }));
+  }
+
   const args = parseArgs(argv);
   void refreshCatalog();
   setTimeout(() => {

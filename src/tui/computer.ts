@@ -1,59 +1,10 @@
-// /computer: computer use through MCP servers.
-//  Cua Driver          best quality: screenshots + accessibility, acts in the background without taking the pointer.
-//                      A model without image input gets its text-only tools instead (the session switches the
-//                      mode with the model, see serversForModel).
-//  munim-computer-use  fewer tokens: accessibility tree first (about half the tokens per read), screenshots to verify.
-import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
-import { homedir } from 'node:os';
+// /computer: computer use through MCP servers (config/computer.ts says which).
 import type { App } from './app.js';
 import { selectOne, confirm } from './pickers.js';
 import { theme, dim } from './ansi.js';
-import { loadConfig, setGlobalKey, type McpServerConfig } from '../config/config.js';
+import { chooseComputer, COMPUTER_BACKENDS as BACKENDS, COMPUTER_SERVER as SERVER, CUA_INSTALL, CUA_INSTALL_WINDOWS, MUNIM, which } from '../config/computer.js';
 
-const SERVER = 'computer';
-const MUNIM = 'munim-computer-use@0.20.1';
-const CUA_INSTALL = 'curl -fsSL https://cua.ai/driver/install.sh | /bin/bash';
-const CUA_INSTALL_WINDOWS = 'irm https://cua.ai/driver/install.ps1 | iex';
 const isWindows = process.platform === 'win32';
-
-function which(cmd: string): string | null {
-  if (isWindows) {
-    // `where` lists every match, CRLF-separated; npx also has an extensionless shell script next to npx.cmd.
-    const r = spawnSync('where', [cmd], { encoding: 'utf8', windowsHide: true });
-    const hits = r.status === 0 ? r.stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean) : [];
-    return hits.find((p) => /\.(exe|cmd|bat|com)$/i.test(p)) ?? null;
-  }
-  const r = spawnSync('command', ['-v', cmd], { encoding: 'utf8', shell: true });
-  const out = r.status === 0 ? r.stdout.trim().split('\n')[0] : '';
-  if (out) return out;
-  for (const p of [join(homedir(), '.local/bin', cmd), `/usr/local/bin/${cmd}`, `/opt/homebrew/bin/${cmd}`]) if (existsSync(p)) return p;
-  return null;
-}
-
-interface Backend {
-  id: string;
-  label: string;
-  description: string;
-  server?: (bin: string | null) => McpServerConfig;
-}
-
-const BACKENDS: Backend[] = [
-  {
-    id: 'cua-driver',
-    label: 'Cua Driver: best quality',
-    description: 'screenshots + accessibility tree, Chrome pages as text; text-only tools for models without image input',
-    server: (bin) => ({ command: bin ?? 'cua-driver', args: ['mcp'] }),
-  },
-  {
-    id: 'munim',
-    label: 'munim-computer-use: fewer tokens',
-    description: 'accessibility tree with element ids first (~1-3K tokens per read), screenshots only to check; no browser tools',
-    server: () => ({ command: 'npx', args: ['-y', MUNIM], env: { COMPUTER_USE_BROWSER: '0' } }),
-  },
-  { id: 'off', label: 'Off', description: 'no computer control' },
-];
 
 export async function computerCommand(app: App): Promise<void> {
   const s = app.session;
@@ -77,13 +28,9 @@ export async function computerCommand(app: App): Promise<void> {
   });
   if (!pick) return;
   const backend = BACKENDS.find((b) => b.id === pick)!;
-  const global = loadConfig(s.cwd).global;
-  const servers = { ...((global.mcpServers as Record<string, McpServerConfig>) ?? {}) };
 
   if (pick === 'off') {
-    delete servers[SERVER];
-    setGlobalKey('mcpServers', servers);
-    setGlobalKey('computerUse', { ...((global.computerUse as object) ?? {}), backend: 'off' });
+    chooseComputer('off');
     await s.applyMcpServers();
     app.notice('Computer use off', 'success');
     return;
@@ -122,9 +69,7 @@ export async function computerCommand(app: App): Promise<void> {
     }
   }
 
-  servers[SERVER] = backend.server!(bin);
-  setGlobalKey('mcpServers', servers);
-  setGlobalKey('computerUse', { ...((global.computerUse as object) ?? {}), backend: pick });
+  chooseComputer(pick, bin);
   app.flash('Starting the computer-use server…', 20_000);
   await s.applyMcpServers();
   const st = s.mcp?.status().find((x) => x.name === SERVER);

@@ -6,12 +6,17 @@ import { chmodSync } from 'node:fs';
 import { timingSafeEqual } from 'node:crypto';
 import type { Session, SessionEvent } from '../agent/session.js';
 import { PERMISSION_MODES, rememberChoice, type PermissionMode } from '../config/config.js';
-import { effortChoices, listModelRefs, modelTitle, resolveModel } from '../config/models.js';
+import { effortChoices, hasPrice, listModelRefs, modelTitle, providerLabel, resolveModel } from '../config/models.js';
+import { describeProxy } from '../net/http.js';
+import { chatAsMarkdown, fileNameFor } from '../agent/tasks.js';
+import { listRuns } from '../store/runs.js';
+import { shells } from '../tools/bash.js';
+import { paths } from '../config/paths.js';
 import { EFFORTS, type Effort, type ImagePart } from '../core/types.js';
 import { newId } from '../util/fsx.js';
 import { newEndpoint, removeEndpoint, saveEndpoint, sweepEndpoints, type Endpoint } from './endpoint.js';
 import { readLines, sendLine } from './lines.js';
-import { MAX_LINE, PROTOCOL, SNAPSHOT_ITEMS, type Method, type Requests, type SessionState, type Snapshot, type WireImage } from './protocol.js';
+import { MAX_LINE, PROTOCOL, SNAPSHOT_ITEMS, type Method, type Requests, type SessionInfo, type SessionState, type Snapshot, type WireImage } from './protocol.js';
 import { ViewLog } from './view.js';
 
 /** Changes are collected for this long: smooth to read, and few messages. */
@@ -112,6 +117,8 @@ export class ControlServer {
       default:
         break;
     }
+    // A command of the user's own between two turns is no turn.
+    if (this.since === undefined && e.type !== 'compact') this.phase = undefined;
     this.view.event(e);
     this.touch();
   }
@@ -179,6 +186,10 @@ export class ControlServer {
       asks: s.asks.list(),
       context: this.context(),
       agents: s.subagents.list().map((r) => ({ id: r.id, description: r.description, started: r.started, toolCalls: r.toolCalls })),
+      ...(hasPrice(s.model) || s.usage().cost ? { cost: s.usage().cost } : {}),
+      ...(shells.runningCount() ? { shells: shells.runningCount() } : {}),
+      ...(shells.foreground ? { movable: true } : {}),
+      ...(s.shellRunning ? { shell: true } : {}),
     };
   }
 
@@ -272,6 +283,7 @@ export class ControlServer {
     interrupt: () => {
       const queued = this.s.agent.unqueue();
       this.s.interrupt();
+      this.s.stopShells();
       return { queued };
     },
     unqueue: () => ({ queued: this.s.agent.unqueue() }),
@@ -321,7 +333,82 @@ export class ControlServer {
       if (!this.s.subagents.cancel(str(p, 'id', 100))) throw new RequestError('That agent is not running.');
       return null;
     },
+    shell: async (p) => {
+      const command = str(p, 'command', 100_000).trim();
+      if (!command) throw new RequestError('Which command?');
+      return { code: await this.s.runShell(command) };
+    },
+    rewindPoints: () => this.s.rewindPoints(),
+    rewind: (p) => {
+      const id = str(p, 'id', 100);
+      if (!this.s.display.some((m) => m.id === id)) throw new RequestError('This message is not in the chat any more.');
+      return this.s.rewind(id, { code: p.code === true, conversation: p.conversation === true });
+    },
+    newChat: () => {
+      this.s.newChat();
+      return null;
+    },
+    fork: () => {
+      const c = this.s.fork();
+      if (!c) throw new RequestError('There is nothing to copy yet.');
+      return { title: c.meta.title };
+    },
+    info: () => this.info(),
+    export: () => ({ name: `${fileNameFor(this.s.meta.title)}.md`, text: chatAsMarkdown(this.s.meta.title, this.s.display) }),
+    reload: async (p) => {
+      if (p.mcp === true) await this.s.applyMcpServers();
+      else {
+        this.s.reloadConfig();
+        if (p.instructions === true) this.s.agent.setModel(this.s.model, this.s.buildSystem());
+      }
+      return null;
+    },
+    mcpReconnect: async (p) => {
+      if (!this.s.mcp) throw new RequestError('This session has no MCP servers.');
+      await this.s.mcp.reconnect(str(p, 'name', 200));
+      return null;
+    },
+    background: () => {
+      const moved = !!shells.foreground;
+      shells.foreground?.toBackground();
+      return { moved };
+    },
+    shellOutput: (p) => {
+      const sh = shells.get(str(p, 'id', 100));
+      if (!sh) throw new RequestError('This command is not there any more.');
+      return { text: sh.output.slice(-100_000), running: sh.running, exitCode: sh.exitCode };
+    },
+    killShell: (p) => {
+      if (!shells.kill(str(p, 'id', 100))) throw new RequestError('This command is not there any more.');
+      return null;
+    },
   };
+
+  private info(): SessionInfo {
+    const s = this.s;
+    const m = s.model;
+    const u = s.usage();
+    const running = s.subagents.list();
+    const had = new Set(running.map((r) => r.id));
+    const agents = [...running, ...listRuns({ limit: 100 }).filter((r) => !had.has(r.id) && r.parentChat === s.meta.id)].slice(0, 30);
+    return {
+      context: s.contextInfo(),
+      usage: { input: u.input, cacheRead: u.cacheRead, cacheWrite: u.cacheWrite, output: u.output, reasoning: u.reasoning, cost: u.cost },
+      priced: hasPrice(m),
+      byModel: s.usageByModel().map((b) => ({ model: b.model, kind: b.kind, input: b.usage.input, cacheRead: b.usage.cacheRead, output: b.usage.output, cost: b.usage.cost })),
+      workMs: s.meta.workMs,
+      prompts: s.meta.prompts,
+      model: { name: m.name, id: m.id, group: m.group, provider: providerLabel(m), address: m.provider.baseUrl ?? '', format: m.format },
+      proxy: describeProxy(m.provider.proxy ?? s.config.proxy),
+      address: s.live?.record.name ?? '',
+      chatId: s.meta.id,
+      mcp: (s.mcp?.status() ?? []).map((x) => ({ name: x.name, state: x.state, tools: x.toolCount, log: s.mcp!.logFile(x.name), ...(x.error ? { error: x.error } : {}) })),
+      shells: shells.list().map((x) => ({ id: x.id, command: x.command, running: x.running, exitCode: x.exitCode, started: x.started, ...(x.description ? { description: x.description } : {}) })),
+      agents: agents.map((r) => ({ id: r.id, description: r.description, type: r.type, status: r.status, started: r.started, toolCalls: r.toolCalls, ...(r.finished ? { finished: r.finished } : {}) })),
+      kinds: s.agentDefs.map((d) => ({ name: d.name, description: d.description, source: d.source })),
+      settings: [paths.config, ...s.loaded.projectFiles],
+    };
+  }
 
   private effortOf(p: Params): Effort {
     if (!EFFORTS.includes(p.effort as Effort) && p.effort !== 'minimal') throw new RequestError(`effort must be one of ${EFFORTS.join(', ')}.`);

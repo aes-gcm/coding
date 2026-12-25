@@ -69,14 +69,15 @@ function need(): RemoteConfig {
   return c;
 }
 
-const cleanIps = (list: string[]): string => {
+export const cleanIps = (list: string[]): string => {
   const all = list.join(' ').split(/[\s,;]+/).filter(Boolean);
   for (const a of all) if (a !== '*' && !/^(\d{1,3}(\.\d{1,3}){3}(\/\d{1,2})?|[0-9a-f:]*:[0-9a-f:.]*(\/\d{1,3})?)$/i.test(a)) throw new Error(`"${a}" is not an address.`);
   return [...new Set(all)].join(' ');
 };
 
-function runArgv(): string[] {
-  const l = launcher();
+/** `cli`: how to start coding, when it is not the one that runs now. */
+function runArgv(cli: string[] | null = launcher()): string[] {
+  const l = cli;
   if (!l) throw new Error('The coding command was not found.');
   return [...l, 'remote', 'run'];
 }
@@ -102,18 +103,26 @@ async function ended(): Promise<void> {
   clearStatus();
 }
 
-async function startService(): Promise<void> {
+type Say = (s: string) => void;
+/** Who starts the background process with the login; tests replace it. */
+export interface Service {
+  install(argv: string[]): void;
+  remove(): void;
+}
+const SYSTEM: Service = { install: installService, remove: removeService };
+
+export async function startService(say: Say = out, cli?: string[], service: Service = SYSTEM): Promise<void> {
   // Windows starts a task only once: the old one goes first.
   if (process.platform === 'win32' && endTask()) await ended();
-  installService(runArgv());
-  out('Connecting…');
+  service.install(runArgv(cli));
+  say('Connecting…');
   for (let i = 0; i < 100; i++) {
     const s = readStatus();
-    if (s?.connected) return out('This computer is connected.');
+    if (s?.connected) return say('This computer is connected.');
     await sleep(200);
   }
   const s = readStatus();
-  out(`Not connected yet${s?.error ? `: ${s.error}` : ''}. It keeps trying; see: coding remote`);
+  say(`Not connected yet${s?.error ? `: ${s.error}` : ''}. It keeps trying; see: coding remote`);
 }
 
 /** The checksum of PNG. Node has it too, but only since 20.15. */
@@ -200,6 +209,19 @@ async function recovery(c: RemoteConfig): Promise<void> {
 
 const secretsOf = (c: RemoteConfig) => ({ APP_PATH: new URL(c.site).pathname.replace(/\//g, ''), RELAY_KEY: c.relayKey, ALLOWED_IPS: c.ips });
 
+/** Puts the site on the user's Cloudflare account, and this computer's keys into its settings. */
+export async function newSite(ips: string, version: string, say: Say = out): Promise<RemoteConfig> {
+  const APP_PATH = randomBytes(17).toString('base64url').slice(0, 22);
+  const relayKey = randomBytes(32).toString('hex');
+  const { origin } = await deploy({ APP_PATH, RELAY_KEY: relayKey, ALLOWED_IPS: ips }, say);
+  const c = await newRemote({ site: `${origin}/${APP_PATH}/`, relayKey, ips });
+  saveRemote(c);
+  saveSiteVersion(version);
+  log('Set up');
+  say('The site is up.');
+  return c;
+}
+
 async function setup(argv: string[], version: string): Promise<void> {
   let c = loadRemote();
   if (!c) {
@@ -208,19 +230,54 @@ async function setup(argv: string[], version: string): Promise<void> {
       ips = cleanIps([await ask('Which addresses may open the site? (separated by spaces; * for any) ')]);
       if (!ips) throw new Error('No addresses: nobody could open the site.');
     }
-    const APP_PATH = randomBytes(17).toString('base64url').slice(0, 22);
-    const relayKey = randomBytes(32).toString('hex');
-    const { origin } = await deploy({ APP_PATH, RELAY_KEY: relayKey, ALLOWED_IPS: ips }, out);
-    c = await newRemote({ site: `${origin}/${APP_PATH}/`, relayKey, ips });
-    saveRemote(c);
-    saveSiteVersion(version);
-    log('Set up');
-    out('The site is up.');
+    c = await newSite(ips, version);
   } else out('Remote control is set up already; linking a device.');
   await startService();
   if (!hasRecovery()) await recovery(c);
   await link(c);
 }
+
+/** Closes everything: the background process ends, and nothing starts it again. */
+export async function turnOff(service: Service = SYSTEM): Promise<void> {
+  saveRemote({ ...need(), on: false });
+  service.remove();
+  if (process.platform === 'win32') await ended();
+  else {
+    const s = readStatus();
+    if (s) try { process.kill(s.pid); } catch { /* gone */ }
+    for (let i = 0; i < 25 && readStatus(); i++) await sleep(200);
+    if (readStatus()) try { process.kill(s!.pid, 'SIGKILL'); } catch { /* gone */ }
+  }
+  log('Turned off');
+}
+
+/** Which addresses the site answers to. */
+export async function changeIps(ips: string, say: Say = out): Promise<void> {
+  const c = need();
+  await setSecrets({ ALLOWED_IPS: ips }, say);
+  saveRemote({ ...c, ips });
+  // Windows would start it again within a minute.
+  if (process.platform === 'win32' && c.on && hasTask()) {
+    await ended();
+    startTask();
+  }
+  log('Changed the allowed addresses');
+}
+
+/** A code of a computer that is set up (`invite`), and what this computer keeps then. */
+export async function joinWith(code: string): Promise<RemoteConfig> {
+  if (loadRemote()) throw new Error('This computer is set up already.');
+  let site: unknown, relayKey: unknown, ips: unknown;
+  try {
+    [site, relayKey, ips] = JSON.parse(Buffer.from(code.trim(), 'base64url').toString('utf8')) as unknown[];
+  } catch { /* checked below */ }
+  if (typeof site !== 'string' || !/^https:\/\/[^/]+\/[\w-]{16,}\/$/.test(site) || typeof relayKey !== 'string' || relayKey.length < 32 || typeof ips !== 'string') throw new Error('This is not a code from: coding remote invite');
+  const c = await newRemote({ site, relayKey, ips });
+  saveRemote(c);
+  log('Joined');
+  return c;
+}
+export const inviteCode = (c: RemoteConfig): string => Buffer.from(JSON.stringify([c.site, c.relayKey, c.ips])).toString('base64url');
 
 function status(): void {
   const c = loadRemote();
@@ -395,17 +452,7 @@ export async function remoteCommand(argv: string[], version: string): Promise<nu
         return 0;
       }
       case 'off': {
-        const c = need();
-        saveRemote({ ...c, on: false });
-        removeService();
-        if (process.platform === 'win32') await ended();
-        else {
-          const s = readStatus();
-          if (s) try { process.kill(s.pid); } catch { /* gone */ }
-          for (let i = 0; i < 25 && readStatus(); i++) await sleep(200);
-          if (readStatus()) try { process.kill(s!.pid, 'SIGKILL'); } catch { /* gone */ }
-        }
-        log('Turned off');
+        await turnOff();
         out('Remote control is off. Nothing can connect until: coding remote on');
         if (process.platform === 'win32' && hasTask()) throw new Error('Its scheduled task could not be removed; it does nothing now. It was made in a terminal opened as administrator: run this again in one.');
         return 0;
@@ -417,14 +464,7 @@ export async function remoteCommand(argv: string[], version: string): Promise<nu
           out(c.ips || 'none');
           return 0;
         }
-        await setSecrets({ ALLOWED_IPS: ips }, out);
-        saveRemote({ ...c, ips });
-        // Windows would start it again within a minute.
-        if (process.platform === 'win32' && c.on && hasTask()) {
-          await ended();
-          startTask();
-        }
-        log('Changed the allowed addresses');
+        await changeIps(ips);
         out(`The site answers to: ${ips}`);
         return 0;
       }
@@ -444,22 +484,14 @@ export async function remoteCommand(argv: string[], version: string): Promise<nu
       case 'invite': {
         const c = need();
         out('On the other computer, run: coding remote join\nIt asks for this code (keep it to yourself):\n');
-        out(`  ${Buffer.from(JSON.stringify([c.site, c.relayKey, c.ips])).toString('base64url')}\n`);
+        out(`  ${inviteCode(c)}\n`);
         return 0;
       }
       case 'join': {
         if (loadRemote()) throw new Error('This computer is set up already.');
         // Asked for, not an argument: other users of the computer can see command lines, and shells keep them.
         if (rest.length) throw new Error('Run it without the code; it asks for it.');
-        const code = await ask('The code from coding remote invite: ');
-        let site: unknown, relayKey: unknown, ips: unknown;
-        try {
-          [site, relayKey, ips] = JSON.parse(Buffer.from(code, 'base64url').toString('utf8')) as unknown[];
-        } catch { /* checked below */ }
-        if (typeof site !== 'string' || !/^https:\/\/[^/]+\/[\w-]{16,}\/$/.test(site) || typeof relayKey !== 'string' || relayKey.length < 32 || typeof ips !== 'string') throw new Error('This is not a code from: coding remote invite');
-        const c = await newRemote({ site, relayKey, ips });
-        saveRemote(c);
-        log('Joined');
+        const c = await joinWith(await ask('The code from coding remote invite: '));
         await startService();
         await recovery(c);
         await link(c);

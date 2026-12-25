@@ -2,7 +2,7 @@
 // devices, follows the open sessions, and sends notifications when nobody is looking.
 import { platform } from 'node:os';
 import { Hub, type Attention } from './hub.js';
-import { Actions, type OpenWindow } from './actions.js';
+import { Actions, type AskApp, type OpenWindow } from './actions.js';
 import { Peer } from './peer.js';
 import { Tickets } from './tickets.js';
 import { Uplink, type UplinkEvents } from './uplink.js';
@@ -45,7 +45,7 @@ export class RemoteHost {
   private sessionsSoon?: NodeJS.Timeout;
   private failedLinks = new Map<string, number>();
 
-  constructor(readonly config: RemoteConfig, private o: { version: string; proxy?: string; openWindow?: OpenWindow; retryMs?: number; push?: typeof sendPush; now?: () => number; /** Tests: another way to reach devices than the relay. */ uplink?: (on: UplinkEvents) => Pick<Uplink, 'start' | 'stop' | 'send' | 'kick'> }) {
+  constructor(readonly config: RemoteConfig, private o: { version: string; proxy?: string; openWindow?: OpenWindow; /** Tests: another way to ask the macOS app. */ app?: AskApp; retryMs?: number; push?: typeof sendPush; now?: () => number; /** Tests: another way to reach devices than the relay. */ uplink?: (on: UplinkEvents) => Pick<Uplink, 'start' | 'stop' | 'send' | 'kick'> }) {
     this.origin = new URL(config.site).origin;
     this.info = { name: config.name, platform: platform(), version: o.version };
     this.tickets = new Tickets(() => config, o.now);
@@ -58,7 +58,7 @@ export class RemoteHost {
       },
       onAttention: (a) => this.attention(a),
     });
-    this.actions = new Actions(this.hub, o.openWindow);
+    this.actions = new Actions(this.hub, o.openWindow, o.app);
     const on: UplinkEvents = {
       onState: (up, error) => {
         this.connected = up;

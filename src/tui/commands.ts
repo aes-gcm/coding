@@ -1,7 +1,7 @@
 // Slash commands.
 import { execFileSync } from 'node:child_process';
-import { writeFileSync, existsSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { App } from './app.js';
 import { modeBadge, modeHelp, tilde } from './app.js';
 import { theme, dim, bold, pad, truncate, wrapText, formatTokens, formatCost, formatDuration, relativeTime, isThemeName, width as strWidth } from './ansi.js';
@@ -10,6 +10,7 @@ import { effortChoices, hasPrice, modelTitle, providerLabel } from '../config/mo
 import { rememberChoice, PERMISSION_MODES, type PermissionMode } from '../config/config.js';
 import { EFFORTS, type Effort } from '../core/types.js';
 import { gitRoot } from '../agent/context.js';
+import { chatAsMarkdown, fileNameFor, initPrompt, reviewPrompt } from '../agent/tasks.js';
 import { copyText } from './clipboard.js';
 import { shells } from '../tools/bash.js';
 import { describeProxy } from '../net/http.js';
@@ -361,13 +362,7 @@ export function builtinCommands(): Command[] {
       description: 'Create an AGENTS.md with instructions for this project',
       run(app) {
         const s = need(app);
-        const existing = ['AGENTS.md', 'CLAUDE.md'].find((f) => existsSync(join(s.cwd, f)));
-        const prompt = `Analyze this codebase and ${existing ? `improve the existing ${existing}` : 'create an AGENTS.md file in the project root'} with the instructions a coding agent needs to work here effectively:
-- how to build, run, lint and test (including running a single test);
-- the high-level architecture and the important modules, beyond what a directory listing shows;
-- conventions and gotchas that are not obvious from the code.
-Keep it concise and specific to this project; skip generic advice. Include important points from existing docs (README, .cursor/rules, .github/copilot-instructions.md, CLAUDE.md) if present.`;
-        app.editor.setText(prompt);
+        app.editor.setText(initPrompt(s.cwd));
         app.submit();
       },
     },
@@ -376,9 +371,7 @@ Keep it concise and specific to this project; skip generic advice. Include impor
       description: 'Review uncommitted changes (or a branch / PR)',
       args: '[base branch | PR #]',
       run(app, args) {
-        const target = args.trim();
-        const what = !target ? 'the uncommitted changes in this repository (git diff HEAD, including untracked files)' : /^#?\d+$/.test(target) ? `pull request ${target.replace('#', '')} (use the gh CLI to read it)` : `the changes on this branch compared to ${target} (git diff ${target}...HEAD)`;
-        app.editor.setText(`Review ${what}. Find real problems — bugs, broken edge cases, security issues, race conditions, missing error handling, regressions — and verify each one against the code before reporting it. For each finding give the file:line, what goes wrong and when, and a concrete fix. Order by severity. Skip style nits. If you find nothing significant, say so.`);
+        app.editor.setText(reviewPrompt(args));
         app.submit();
       },
     },
@@ -405,22 +398,8 @@ Keep it concise and specific to this project; skip generic advice. Include impor
       args: '[file]',
       run(app, args) {
         const s = need(app);
-        const file = resolve(s.cwd, args.trim() || `${s.meta.title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'chat'}.md`);
-        const out: string[] = [`# ${s.meta.title}`, ''];
-        for (const m of s.display) {
-          if (m.role === 'user') {
-            const t = m.display ?? m.parts.filter((p) => p.type === 'text' && !p.synthetic).map((p) => (p as { text: string }).text).join('\n');
-            const results = m.parts.filter((p) => p.type === 'tool_result');
-            if (t.trim()) out.push(`## User`, '', t, '');
-            for (const r of results) if (r.type === 'tool_result') out.push('```', r.content.filter((c) => c.type === 'text').map((c) => (c as { text: string }).text).join('\n').slice(0, 4000), '```', '');
-          } else {
-            for (const p of m.parts) {
-              if (p.type === 'text' && p.text.trim()) out.push('## Assistant', '', p.text, '');
-              if (p.type === 'tool_call') out.push(`**${p.name}** \`${JSON.stringify(p.input).slice(0, 400)}\``, '');
-            }
-          }
-        }
-        writeFileSync(file, out.join('\n'));
+        const file = resolve(s.cwd, args.trim() || `${fileNameFor(s.meta.title)}.md`);
+        writeFileSync(file, chatAsMarkdown(s.meta.title, s.display));
         app.notice(`Exported to ${tilde(file)}`, 'success');
       },
     },

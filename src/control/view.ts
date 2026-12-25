@@ -7,7 +7,7 @@ import type { Tool, ToolDisplay, ToolHost } from '../tools/types.js';
 import type { SessionEvent } from '../agent/session.js';
 
 export type ViewItem =
-  | { k: 'user'; id: string; ts: number; text: string; source: string; images?: number; more?: boolean }
+  | { k: 'user'; id: string; ts: number; text: string; source: string; images?: number; more?: boolean; /** The message in the chat, for going back to it. */ mid?: string }
   | { k: 'assistant'; id: string; ts: number; text: string; live?: boolean }
   | { k: 'thinking'; id: string; ts: number; text: string; live?: boolean; ms?: number; more?: boolean }
   | {
@@ -78,6 +78,23 @@ export function userText(m: Message): string {
   return m.parts.filter((p) => p.type === 'text' && !p.synthetic).map((p) => (p as TextPart).text).join('\n');
 }
 
+/** `!command` as the agent reads it. */
+export function shellText(command: string, output: string, code: number | null): string {
+  const out = output.length > 30_000 ? output.slice(0, 12_000) + '\n…\n' + output.slice(-12_000) : output;
+  return `<bash-input>${command}</bash-input>\n<bash-output exit-code="${code}">\n${out}\n</bash-output>`;
+}
+
+/** Takes the user's own commands (shellText) out of a message: people see them as steps, not as something that was written. */
+export function splitShells(text: string): { text: string; shells: Array<{ command: string; output: string; code: number | null }> } {
+  if (!text.includes('<bash-input>')) return { text, shells: [] };
+  const shells: Array<{ command: string; output: string; code: number | null }> = [];
+  const rest = text.replace(/\n?<bash-input>([\s\S]*?)<\/bash-input>\n<bash-output exit-code="(-?\d+|null)">\n([\s\S]*?)\n<\/bash-output>/g, (_, command: string, code: string, output: string) => {
+    shells.push({ command, output, code: code === 'null' ? null : Number(code) });
+    return '';
+  });
+  return { text: rest.trim(), shells };
+}
+
 function resultText(content: Array<TextPart | ImagePart>): string {
   return content.filter((c): c is TextPart => c.type === 'text').map((c) => c.text).join('\n');
 }
@@ -106,6 +123,9 @@ export class ViewLog {
   private seq = 0;
   /** The item a running tool call shows as. Call ids may repeat within a chat, item ids never do. */
   private calls = new Map<string, Entry>();
+  /** The user's own commands that run, and those that were shown and have not reached the agent yet. */
+  private shells = new Map<string, Entry>();
+  private ran: string[] = [];
   private text: Entry | null = null;
   private thinking: Entry | null = null;
   private dirty = new Set<Entry>();
@@ -176,6 +196,8 @@ export class ViewLog {
     this.entries = [];
     this.byId.clear();
     this.calls.clear();
+    this.shells.clear();
+    this.ran = [];
     this.text = null;
     this.thinking = null;
     const tools = this.tools();
@@ -206,13 +228,27 @@ export class ViewLog {
     return call.name;
   }
 
+  private addShell(command: string, status: 'running' | 'done', ts: number): Entry {
+    return this.addCall({ id: '', name: 'Bash', input: { command } }, `Bash(${command.split('\n')[0]})`, status, ts);
+  }
+
+  private endShell(e: Entry, output: string, code: number | null, ms?: number): void {
+    const lines = output.trim() ? output.trimEnd().split('\n').length : 0;
+    this.finish(e, { content: [{ type: 'text', text: output }], isError: code !== 0, summary: code === 0 ? (lines ? `${lines} line${lines === 1 ? '' : 's'} of output` : '(no output)') : code === null ? 'Stopped' : `Exit code ${code}`, display: { kind: 'output', text: output, exitCode: code } }, ms);
+  }
+
   private addUser(m: Message, source: string): void {
-    const text = userText(m);
+    const { text, shells } = splitShells(userText(m));
+    for (const x of shells) {
+      const shown = this.ran.indexOf(x.command);
+      if (shown >= 0) this.ran.splice(shown, 1);
+      else this.endShell(this.addShell(x.command, 'done', m.ts), x.output, x.code);
+    }
     const images = m.parts.filter((p): p is ImagePart => p.type === 'image');
     if ((!text.trim() && !images.length) || text.startsWith('[Request interrupted')) return;
     const h = head(text, USER_CHARS);
     this.add({
-      item: { k: 'user', id: this.id(), ts: m.ts, text: h.text, source, ...(images.length ? { images: images.length } : {}), ...more(h.more) },
+      item: { k: 'user', id: this.id(), ts: m.ts, text: h.text, source, mid: m.id, ...(images.length ? { images: images.length } : {}), ...more(h.more) },
       ...(h.more ? { full: text } : {}),
       ...(images.length ? { images } : {}),
     });
@@ -342,6 +378,21 @@ export class ViewLog {
         this.finish(c, e.result, e.ms);
         break;
       }
+      case 'shell':
+        if (e.phase === 'start') this.shells.set(e.id, this.addShell(e.command, 'running', now));
+        else {
+          const c = this.shells.get(e.id);
+          if (!c) break;
+          if (e.phase === 'progress') {
+            c.item = { ...c.item, progress: (e.text ?? '').slice(-PROGRESS_CHARS) } as ViewItem;
+            this.dirty.add(c);
+          } else {
+            this.shells.delete(e.id);
+            this.ran.push(e.command);
+            this.endShell(c, e.text ?? '', e.code ?? null, e.ms);
+          }
+        }
+        break;
       case 'subagent': {
         const c = this.calls.get(e.callId);
         if (!c || e.background) break;

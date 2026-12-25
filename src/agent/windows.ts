@@ -199,20 +199,38 @@ export function openWatchWindow(runId: string, title: string, cwd: string, pref:
   return openInWindow(argv, title, cwd, pref, `coding watch ${runId}`);
 }
 
+export interface NewSession {
+  name?: string;
+  model?: string;
+  effort?: string;
+  mode?: string;
+  resume?: string;
+  fork?: boolean;
+  address?: string;
+  spawn: string;
+  spawnedBy?: string;
+}
+
+/** What a new session is told: the options of `coding`, and the few variables that are no options. */
+export function sessionArgs(o: NewSession): { args: string[]; env: Record<string, string> } {
+  const env: Record<string, string> = { CODING_SPAWN: o.spawn };
+  if (o.spawnedBy) env.CODING_SPAWNED_BY = o.spawnedBy;
+  if (o.address) env.CODING_ADDRESS = o.address;
+  const name = o.name?.replace(new RegExp(`${CONTROL.source}+`, 'g'), ' ').trim();
+  const pair = (flag: string, v: string | undefined) => (v ? [flag, v] : []);
+  return { args: [...pair('--resume', o.resume), ...(o.fork ? ['--fork'] : []), ...pair('--name', name), ...pair('--model', o.model), ...pair('--effort', o.effort), ...pair('--mode', o.mode)], env };
+}
+
 /**
  * The command that runs a new coding session for `coding spawn`. The spawn token lets the spawner find
  * the session once it has registered; the new window does not inherit this environment, so it is passed.
  */
-export function sessionArgv(o: { name?: string; model?: string; resume?: string; address?: string; spawn: string; spawnedBy?: string }): { argv: string[]; env: Record<string, string> } | null {
+export function sessionArgv(o: NewSession): { argv: string[]; env: Record<string, string> } | null {
   const cli = launcher();
   if (!cli) return null;
-  const env: Record<string, string> = { CODING_SPAWN: o.spawn };
-  if (o.spawnedBy) env.CODING_SPAWNED_BY = o.spawnedBy;
-  if (o.address) env.CODING_ADDRESS = o.address;
+  const { args, env } = sessionArgs(o);
   const home = process.env.CODING_HOME?.trim();
   if (home) env.CODING_HOME = home;
-  const name = o.name?.replace(new RegExp(`${CONTROL.source}+`, 'g'), ' ').trim();
-  const args = [...(o.resume ? ['--resume', o.resume] : []), ...(name ? ['--name', name] : []), ...(o.model ? ['--model', o.model] : [])];
   // Windows has no `env`: the values go on coding's own command line (see cli/launch-env.ts).
   if (process.platform === 'win32') return { argv: [...cli, ...launchEnvArgs(env), ...args], env };
   const prefix = ['env', ...Object.entries(env).map(([k, v]) => `${k}=${v}`)];

@@ -3,21 +3,13 @@ import type { App } from './app.js';
 import { SelectList, type SelectItem } from './widgets.js';
 import { promptText, selectOne, confirm } from './pickers.js';
 import { theme, dim, formatTokens } from './ansi.js';
-import { loadConfig, saveGlobal, setGlobalKey, deepMerge, resolveSecret, isSecretRef, type ProviderConfig, type GroupConfig, type ModelConfig } from '../config/config.js';
+import { loadConfig, saveGlobal, resolveSecret, isSecretRef, type ProviderConfig, type GroupConfig } from '../config/config.js';
 import { listModelRefs, resolveModel, formatPrice } from '../config/models.js';
-import { modelConfigFrom, type ModelInfo } from '../config/discovery.js';
+import { addToGroup, availableModels, changeGroups, changeProvider, cleanAddress, envKeyFor, FORMATS, idsInUse, nameForAddress, renameGroup, uniqueKey, type Available } from '../config/providers.js';
 import { paths } from '../config/paths.js';
 import { tilde } from './app.js';
-import { getCatalog, refreshCatalog, catalogReady, providerConnection, listProviders, POPULAR_PROVIDERS, type CatalogProvider, type CatalogModel } from '../config/catalog.js';
-import { createProvider } from '../providers/index.js';
-import { setGlobalProxy } from '../net/http.js';
+import { getCatalog, refreshCatalog, catalogReady, providerConnection, listProviders, POPULAR_PROVIDERS, type CatalogProvider } from '../config/catalog.js';
 import type { ProviderFormat } from '../core/types.js';
-
-const FORMATS: Array<{ format: ProviderFormat; label: string; description: string }> = [
-  { format: 'chat', label: 'OpenAI Chat Completions', description: '/v1/chat/completions: most compatible APIs (DeepSeek, GLM, Kimi, Qwen, OpenRouter, vLLM, Ollama…)' },
-  { format: 'responses', label: 'OpenAI Responses', description: '/v1/responses: OpenAI and compatible endpoints' },
-  { format: 'anthropic', label: 'Anthropic Messages', description: '/v1/messages: Anthropic and compatible endpoints' },
-];
 
 function cwdOf(app: App): string {
   return app.session?.cwd ?? process.cwd();
@@ -30,16 +22,6 @@ function current(app: App) {
 function reload(app: App): void {
   app.session?.reloadConfig();
   app.r.schedule();
-}
-
-function envKeyFor(p: CatalogProvider): string | undefined {
-  return p.env.find((e) => /KEY|TOKEN/i.test(e) && process.env[e]?.trim());
-}
-
-function uniqueKey(base: string, taken: Record<string, unknown>): string {
-  const clean = base.replace(/[^A-Za-z0-9_.-]/g, '-').replace(/^-+|-+$/g, '') || 'provider';
-  if (!taken[clean]) return clean;
-  for (let i = 2; ; i++) if (!taken[`${clean}-${i}`]) return `${clean}-${i}`;
 }
 
 async function withCatalog(app: App): Promise<void> {
@@ -103,18 +85,15 @@ async function addProvider(app: App): Promise<string | null> {
       placeholder: 'https://…',
     });
     if (!base?.trim()) return null;
-    let host = 'custom';
-    try {
-      const h = new URL(base.trim()).hostname;
-      host = /^(localhost|127\.|\[?::1)/.test(h) || /^\d+\.\d+\.\d+\.\d+$/.test(h) ? 'local' : h.replace(/^(api|www)\./, '').split('.')[0] || 'custom';
-    } catch {
+    const host = nameForAddress(base);
+    if (host === null) {
       app.flash('That does not look like a URL', 2500, 'warn');
       return null;
     }
     const name = await promptText(app, { title: 'Name', initial: host });
     if (name === null) return null;
     key = uniqueKey(name.trim().toLowerCase() || 'custom', cfg.providers);
-    prov = { format: fmt, name: name.trim() || key, baseUrl: base.trim().replace(/\/+$/, '') };
+    prov = { format: fmt, name: name.trim() || key, baseUrl: cleanAddress(base) };
   } else {
     const id = picked.replace(/^env:/, '');
     const p = cat[id]!;
@@ -123,7 +102,7 @@ async function addProvider(app: App): Promise<string | null> {
     if (!baseUrl) {
       const b = await promptText(app, { title: `${p.name}: base URL`, message: `The catalog has no endpoint for ${p.name}. Enter its API base URL${p.doc ? ` (docs: ${p.doc})` : ''}.` });
       if (!b?.trim()) return null;
-      baseUrl = b.trim().replace(/\/+$/, '');
+      baseUrl = cleanAddress(b);
     }
     key = uniqueKey(p.id, cfg.providers);
     prov = { format: conn.format, name: p.name, baseUrl, catalog: p.id };
@@ -159,44 +138,15 @@ async function addProvider(app: App): Promise<string | null> {
   return key;
 }
 
-interface Available {
-  id: string;
-  /** models.dev metadata (known providers). */
-  meta?: CatalogModel;
-  /** What the provider's own listing says. */
-  info?: ModelInfo;
-}
-
-/** Models served by a provider: live list from its API, merged with catalog metadata. */
-async function availableModels(app: App, providerKey: string): Promise<Available[]> {
+/** Models served by a provider, and what came of asking it. */
+async function modelsFor(app: App, providerKey: string): Promise<Available[]> {
   const cfg = current(app).config;
-  const prov = cfg.providers[providerKey];
-  if (!prov) return [];
-  const catModels = prov.catalog ? Object.values(getCatalog()[prov.catalog]?.models ?? {}) : [];
-  let live: ModelInfo[] = [];
-  const temp = deepMerge(cfg, {});
-  const m = resolveModel(temp, `${providerKey}:probe`);
-  if (m) {
-    app.flash(`Fetching the model list from ${prov.name ?? providerKey}…`, 10_000);
-    try {
-      setGlobalProxy(cfg.proxy);
-      const p = createProvider(m, cfg.proxy);
-      live = (await Promise.race([p.listModels?.() ?? Promise.resolve([]), new Promise<ModelInfo[]>((_, rej) => setTimeout(() => rej(new Error('timeout')), 15_000))])) ?? [];
-      app.flash(`${live.length} models available`, 1500);
-    } catch (e) {
-      app.flash(`Could not list models (${(e as Error).message.slice(0, 120)}); showing the catalog`, 4000, 'warn');
-    }
-  }
-  const byId = new Map<string, CatalogModel>();
-  for (const cm of catModels) byId.set(cm.id, cm);
-  const seen = new Set<string>();
-  const out: Available[] = (live.length
-    ? live.map((info) => ({ id: info.id, info, meta: byId.get(info.id) }))
-    : catModels.filter((c) => c.toolCall !== false && c.status !== 'deprecated').map((c) => ({ id: c.id, meta: c }))
-  ).filter((m) => !seen.has(m.id) && !!seen.add(m.id));
-  // Newest first when release dates are known, then by name.
-  out.sort((a, b) => (b.meta?.release ?? '').localeCompare(a.meta?.release ?? '') || a.id.localeCompare(b.id));
-  return out;
+  if (!cfg.providers[providerKey]) return [];
+  app.flash(`Fetching the model list from ${cfg.providers[providerKey]!.name ?? providerKey}…`, 10_000);
+  const r = await availableModels(cfg, providerKey);
+  if (r.error) app.flash(`Could not list models (${r.error.slice(0, 120)}); showing the catalog`, 4000, 'warn');
+  else app.flash(`${r.listed} models available`, 1500);
+  return r.models;
 }
 
 /**
@@ -247,13 +197,13 @@ async function addModels(app: App, providerKey: string, intoGroup?: string): Pro
   const cfg = current(app).config;
   const prov = cfg.providers[providerKey];
   if (!prov) return [];
-  const models = await availableModels(app, providerKey);
+  const models = await modelsFor(app, providerKey);
   let ids: string[] | null;
   if (!models.length) {
     const typed = await promptText(app, { title: 'Model ids', message: 'No model list is available. Enter model ids separated by commas.', placeholder: 'model-a, model-b' });
     ids = typed ? typed.split(',').map((s) => s.trim()).filter(Boolean) : null;
   } else {
-    const have = new Set(listModelRefs(cfg).filter((r) => (r.model.provider ?? cfg.groups[r.group]?.provider) === providerKey).map((r) => r.model.id ?? r.key));
+    const have = idsInUse(cfg, providerKey);
     ids = await multiSelect(
       app,
       `Models · ${prov.name ?? providerKey}`,
@@ -304,22 +254,7 @@ async function addModels(app: App, providerKey: string, intoGroup?: string): Pro
       group = n.trim();
     } else group = g.replace(/^(new|old):/, '');
   }
-  const grp: GroupConfig = cfg.groups[group] ?? { provider: providerKey, models: {} };
-  const patch: Record<string, ModelConfig> = {};
-  const refs: string[] = [];
-  for (const id of ids) {
-    const key = id.replace(/^.*\//, '').replace(/[^A-Za-z0-9_.:-]/g, '-');
-    let k = key;
-    for (let i = 2; grp.models[k] && (grp.models[k]!.id ?? k) !== id; i++) k = `${key}-${i}`;
-    // Catalog models resolve their metadata on their own; others keep what the listing told us.
-    const found = models.find((m) => m.id === id);
-    const mc: ModelConfig = found?.info && !found.meta ? modelConfigFrom(found.info, prov) : {};
-    if (k !== id) mc.id = id;
-    if ((grp.provider ?? providerKey) !== providerKey) mc.provider = providerKey;
-    patch[k] = mc;
-    refs.push(`${group}/${k}`);
-  }
-  saveGlobal({ groups: { [group]: { ...(cfg.groups[group] ? {} : { provider: providerKey }), models: patch } } });
+  const refs = addToGroup(cfg, providerKey, group, ids, models);
   reload(app);
   return refs;
 }
@@ -405,11 +340,7 @@ async function providerActions(app: App, key: string): Promise<void> {
   });
   if (!a) return;
   const set = (patch: Partial<ProviderConfig> | null) => {
-    const raw = { ...((current(app).global.providers as Record<string, ProviderConfig>) ?? {}) };
-    if (patch === null) delete raw[key];
-    else raw[key] = { ...(raw[key] ?? p), ...patch };
-    for (const [k, v] of Object.entries(raw[key] ?? {})) if (v === undefined) delete (raw[key] as unknown as Record<string, unknown>)[k];
-    setGlobalKey('providers', raw);
+    changeProvider(key, patch, p);
     reload(app);
   };
   if (a === 'models') await addModels(app, key);
@@ -418,7 +349,7 @@ async function providerActions(app: App, key: string): Promise<void> {
     if (v !== null) set({ apiKey: v.trim() || undefined });
   } else if (a === 'url') {
     const v = await promptText(app, { title: 'Base URL', initial: p.baseUrl ?? '' });
-    if (v !== null) set({ baseUrl: v.trim().replace(/\/+$/, '') || undefined });
+    if (v !== null) set({ baseUrl: cleanAddress(v) || undefined });
   } else if (a === 'format') {
     const f = await selectOne<ProviderFormat>(app, { title: 'API format', items: FORMATS.map((x) => ({ label: x.label, value: x.format, description: x.description })), initial: FORMATS.findIndex((x) => x.format === p.format) });
     if (f) set({ format: f });
@@ -426,7 +357,7 @@ async function providerActions(app: App, key: string): Promise<void> {
     const v = await promptText(app, { title: 'Proxy for this provider', message: 'socks5://user:pass@host:1080, http://host:8080, "direct" for none; empty = global setting', initial: p.proxy ?? '' });
     if (v !== null) set({ proxy: v.trim() || undefined });
   } else if (a === 'test') {
-    const models = await availableModels(app, key);
+    const models = await modelsFor(app, key);
     app.notice(models.length ? `${p.name ?? key}: OK · ${models.length} models` : `${p.name ?? key}: no models returned`, models.length ? 'success' : 'warn');
   } else if (a === 'remove') {
     const used = Object.entries(cfg.groups).filter(([, g]) => g.provider === key).map(([n]) => n);
@@ -450,9 +381,8 @@ async function groupActions(app: App, group: string): Promise<void> {
     numbered: true,
   });
   if (!a) return;
-  const raw = { ...((current(app).global.groups as Record<string, GroupConfig>) ?? {}) };
-  const write = () => {
-    setGlobalKey('groups', raw);
+  const write = (change: (groups: Record<string, GroupConfig>) => boolean | void) => {
+    changeGroups(change);
     reload(app);
   };
   if (a === 'add') {
@@ -461,27 +391,23 @@ async function groupActions(app: App, group: string): Promise<void> {
   } else if (a === 'remove') {
     const keys = Object.keys(g.models ?? {});
     const drop = await multiSelect(app, `Remove from ${group}`, 'Tick the models to remove with space, then press enter.', keys.map((k) => ({ label: g.models[k]?.name ?? k, value: k, description: g.models[k]?.id ?? '' })), [], 'remove');
-    if (!drop?.length || !raw[group]) return;
-    const models = { ...raw[group]!.models };
-    for (const k of drop) delete models[k];
-    raw[group] = { ...raw[group]!, models };
-    write();
+    if (!drop?.length) return;
+    write((all) => {
+      if (!all[group]) return false;
+      const models = { ...all[group]!.models };
+      for (const k of drop) delete models[k];
+      all[group] = { ...all[group]!, models };
+    });
   } else if (a === 'rename') {
     const n = await promptText(app, { title: 'Rename group', initial: group });
-    if (!n?.trim() || n.trim() === group || !raw[group]) return;
-    raw[n.trim()] = raw[group]!;
-    delete raw[group];
-    write();
-    const m = current(app).config.model;
-    if (m?.startsWith(group + '/')) saveGlobal({ model: n.trim() + m.slice(group.length) });
+    if (!n?.trim()) return;
+    renameGroup(group, n);
+    reload(app);
   } else if (a === 'provider') {
     const p = await selectOne<string>(app, { title: 'Provider', items: Object.entries(cfg.providers).map(([k, v]) => ({ label: v.name ?? k, value: k })) });
-    if (!p || !raw[group]) return;
-    raw[group] = { ...raw[group]!, provider: p };
-    write();
+    if (p) write((all) => (all[group] ? void (all[group] = { ...all[group]!, provider: p }) : false));
   } else if (a === 'delete') {
     if (!(await confirm(app, 'Delete group', `Delete "${group}" and its ${Object.keys(g.models ?? {}).length} models?`, [], 'Delete', 'Keep'))) return;
-    delete raw[group];
-    write();
+    write((all) => void delete all[group]);
   }
 }

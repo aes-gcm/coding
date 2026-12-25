@@ -26,6 +26,8 @@ export interface LiveRecord {
   /** Set when `coding spawn` opened it: the token the spawner waits for, and the spawner's peer id. */
   spawn?: string;
   spawnedBy?: string;
+  /** Where it is shown: "app" for a window of the macOS app. Otherwise it is in a terminal. */
+  place?: 'app';
 }
 
 export interface Sender {
@@ -270,6 +272,39 @@ export function requestStop(id: string): void {
   writeFileSync(join(dir, STOP_REQUEST), String(Date.now()));
 }
 
+/**
+ * Stop a session and wait until it is gone; an error message if it could not be stopped. SIGTERM, then SIGKILL. On
+ * Windows process.kill is TerminateProcess: no cleanup, exit code 1, and the tab stays open on an error; so the
+ * session is first asked to stop by itself (requestStop), which closes its Windows Terminal tab, and killed only if
+ * it does not.
+ */
+export async function stopSession(r: LiveRecord, io: { stopGraceMs?: number } = {}, ticks = 40): Promise<string | null> {
+  const sleep = (ms: number) => new Promise((x) => setTimeout(x, ms));
+  const gone = () => !listLive().some((x) => x.id === r.id);
+  if (process.platform === 'win32') {
+    // Gone means the process too: its record goes while it is still exiting.
+    const ended = () => gone() && !alive(r.pid);
+    requestStop(r.id);
+    const deadline = Date.now() + (io.stopGraceMs ?? 6000);
+    while (!ended() && Date.now() < deadline) await sleep(125);
+    if (ended()) return null;
+    try {
+      process.kill(r.pid);
+    } catch (e) {
+      if (!gone()) return (e as Error).message;
+    }
+    for (let i = 0; i < 16 && !ended(); i++) await sleep(125);
+    return null;
+  }
+  try {
+    process.kill(r.pid, 'SIGTERM');
+  } catch (e) {
+    return (e as Error).message;
+  }
+  for (let i = 0; i < ticks && !gone(); i++) await sleep(125);
+  return null;
+}
+
 /** The inbox directory for `id` (created), for watching. */
 export function mailboxDir(id: string): string {
   const dir = join(paths.mailbox, id);
@@ -376,7 +411,7 @@ export class LiveSession {
   /** A stop request came (see requestStop): leave as on SIGTERM, with exit code 0 so the terminal tab closes. */
   onStop: () => void = () => process.exit(0);
 
-  constructor(cwd: string, opts: { chatId?: string; title?: string; model?: string; spawn?: string; spawnedBy?: string; name?: string } = {}) {
+  constructor(cwd: string, opts: { chatId?: string; title?: string; model?: string; spawn?: string; spawnedBy?: string; name?: string; place?: 'app' } = {}) {
     ensureDirs();
     const id = newId('s').slice(-10);
     // A restarted session asks for its old address, so the others still reach it by that name.
