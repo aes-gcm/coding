@@ -27,7 +27,7 @@ const inject = `<script>(() => {
     const j = JSON.parse(m);
     if (j.method === 'getLocalStorage') return kept[j.data.key.replace('coding.', '')] ?? '';
     if (j.method === 'setLocalStorage') { kept[j.data.key.replace('coding.', '')] = j.data.value; return true; }
-    if (j.method === 'audioControl') { clearInterval(mic); mic = 0; if (j.data.isOpen) { let i = 0; mic = setInterval(() => { const p = pcm.slice(i % pcm.length, i % pcm.length + 3200); i += 3200; window._listenEvenAppMessage({ type: 'listen_even_app_data', method: 'evenHubEvent', data: { type: 'audioEvent', jsonData: { audioPcm: Array.from(p, (c) => c.charCodeAt(0)), source: 'glasses' } } }); }, 100); } return true; }
+    if (j.method === 'audioControl') { clearInterval(mic); mic = 0; if (j.data.isOpen) { let i = 0; const began = Date.now(); /* A window behind others gets its timers late: what is due is made up for. */ mic = setInterval(() => { while (i < (Date.now() - began) * 32) { const p = pcm.slice(i % pcm.length, i % pcm.length + 3200); i += 3200; window._listenEvenAppMessage({ type: 'listen_even_app_data', method: 'evenHubEvent', data: { type: 'audioEvent', jsonData: { audioPcm: Array.from(p, (c) => c.charCodeAt(0)), source: 'glasses' } } }); } }, 100); } return true; }
     return h.callHandler(n, m);
   } });
   let h = window.flutter_inappwebview && wrap(window.flutter_inappwebview);
