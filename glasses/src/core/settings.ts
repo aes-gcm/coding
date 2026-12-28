@@ -1,5 +1,5 @@
 // Everything the user has chosen, in one place. What an older or a newer version has written is read as far as it is understood.
-import type { Effort, Service } from './services.ts';
+import { type Effort, FORMATS, type Service, bareAddress, isTyped } from './services.ts';
 import type { Store } from './store.ts';
 
 export type Kit = 'web' | 'wiki' | 'weather' | 'place' | 'pictures' | 'memory';
@@ -60,7 +60,7 @@ const texts = (x: unknown): string[] => (Array.isArray(x) ? x.filter((y): y is s
 
 export function read(saved: unknown): Settings {
   const s = onto(fresh(), saved);
-  s.services = s.services.filter(isObject).map((x) => ({ id: text(x.id), key: text(x.key), models: texts(x.models), own: texts(x.own) })).filter((x) => x.id);
+  s.services = s.services.filter(isObject).map((x) => ({ id: text(x.id), key: text(x.key), models: texts(x.models), own: texts(x.own), ...(isTyped(text(x.id)) ? { name: text(x.name), address: bareAddress(text(x.address)) ?? '', format: FORMATS.find((f) => f.id === x.format)?.id ?? 'chat' } : {}) })).filter((x) => x.id && (!isTyped(x.id) || x.address));
   s.servers = s.servers.filter(isObject).map((x) => ({ id: text(x.id), name: text(x.name), address: text(x.address), key: text(x.key), on: x.on !== false, via: x.via === 'model' ? 'model' as const : 'page' as const })).filter((x) => x.id && x.address);
   s.memory = s.memory.filter(isObject).map((x) => ({ id: text(x.id), text: text(x.text), at: Number(x.at) || 0 })).filter((x) => x.text);
   s.keys = Object.fromEntries(Object.entries(s.keys).filter(([, v]) => typeof v === 'string'));

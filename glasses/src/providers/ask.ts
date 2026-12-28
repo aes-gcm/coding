@@ -1,7 +1,7 @@
 // One request to a model, whatever way its service talks. The four ways are in the files beside this one; each turns a question
 // into its request, and what comes back into the same few pieces.
 import { type Trouble, Failure, events, json, send } from '../core/http.ts';
-import type { Effort, Known } from '../core/services.ts';
+import { type Effort, type Format, type Known, bareAddress, hostOf } from '../core/services.ts';
 import type { McpServer } from '../core/settings.ts';
 import { t } from '../words/index.ts';
 import { anthropic } from './anthropic.ts';
@@ -102,6 +102,22 @@ export async function models(k: Known, key: string, signal?: AbortSignal): Promi
   }
   if (!out.length) throw new Failure('refused', t('emptyAnswer'));
   return [...new Set(out)];
+}
+/** An address that the user typed in: with or without the version, with the path of a request or without. Not everyone lists their
+    models: then there are none, but an answer shows that the service is there. */
+export async function tryAddress(typed: string, format: Format, key: string): Promise<{ address: string; models: string[] }> {
+  const at = bareAddress(typed);
+  if (!at) throw new Failure('refused', t('badAddress'));
+  const name = hostOf(at), tries = /\/v\d\w*$/.test(at) ? [at] : [at, at + (format === 'gemini' ? '/v1beta' : '/v1')];
+  const went = await Promise.allSettled(tries.map((address) => models({ id: '', name, address, format }, key)));
+  const good = went.findIndex((w) => w.status === 'fulfilled');
+  if (good >= 0) return { address: tries[good]!, models: (went[good] as PromiseFulfilledResult<string[]>).value };
+  const why = went.map((w) => (w as PromiseRejectedResult).reason as unknown), of = (f: (e: Failure) => boolean) => why.find((e): e is Failure => e instanceof Failure && f(e));
+  const no = of((e) => e.kind === 'key') ?? of((e) => e.kind === 'credit' || e.kind === 'blocked' || e.code >= 500);
+  if (no) throw no;
+  const there = why.findLastIndex((e) => e instanceof Failure && e.kind !== 'network');
+  if (there >= 0) return { address: tries[there]!, models: [] };
+  throw new Failure('network', globalThis.navigator?.onLine === false ? t('noNetwork') : t('addressSilent', { name }));
 }
 export type { Trouble };
 

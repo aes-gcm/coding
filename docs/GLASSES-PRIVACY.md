@@ -17,7 +17,7 @@ Only what is needed for what you asked, only when you ask, and directly to these
 
 | What | When | To whom |
 |---|---|---|
-| Your question and the chat it belongs to, your instructions, what you asked it to remember | when you send a question | the AI service you chose: OpenAI, Google, Groq, Mistral, Anthropic, OpenRouter, xAI, DeepSeek or Together |
+| Your question and the chat it belongs to, your instructions, what you asked it to remember | when you send a question | the AI service you chose: OpenAI, Google, Groq, Mistral, Anthropic, OpenRouter, xAI, DeepSeek or Together, or the service whose address you typed in yourself |
 | The recording of your voice | while you speak a question | the speech service you chose: ElevenLabs, Soniox, Deepgram, AssemblyAI, Google, OpenAI, Groq or Mistral |
 | A photo | when you add one to a question | the AI service you chose |
 | A description of a picture | when you want a picture made | the picture service you chose: OpenAI, Google, fal, OpenRouter or xAI |
@@ -29,7 +29,7 @@ Each of these services has its own privacy policy, and your agreement with it ap
 
 ## Permissions
 
-- **Network:** to reach the services above. The app can reach no others.
+- **Network:** to reach the services above, and an address only if you typed it in yourself.
 - **Microphone of the glasses, or of the phone if you choose it:** only while you hold and speak, from a tap until you stop speaking, or
   while you try your voice in the settings. The recording is not kept.
 - **Camera and album:** only when you take or pick a photo for a question. The photo is kept in that chat, on your phone.

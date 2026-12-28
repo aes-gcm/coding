@@ -10,7 +10,8 @@ import { services } from './services.mjs';
 const at = (p) => fileURLToPath(new URL(p, import.meta.url));
 /** OWN=1: the package with addresses of one's own. */
 const DIST = process.env.OWN ? '../dist-own' : '../dist';
-export const allow = JSON.parse(readFileSync(at(process.env.OWN ? '../app.own.json' : '../app.json'), 'utf8')).permissions.find((p) => p.name === 'network').whitelist;
+/** Without the star, so that an address that was forgotten is still noticed. `anywhere` gives it back to a test. */
+export const allow = JSON.parse(readFileSync(at(process.env.OWN ? '../app.own.json' : '../app.json'), 'utf8')).permissions.find((p) => p.name === 'network').whitelist.filter((w) => w !== '*');
 export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Mono, 16 kHz: something like a voice for `voice` seconds, then the quiet of a room. */
@@ -27,8 +28,8 @@ export async function stand() {
   const s = await services({ dist: at(DIST) }), b = await browser(), host = readFileSync(at('host.js'), 'utf8');
   let count = 0;
   /** `kept`: what lies in the phone already. The same `name` finds what an earlier page has left. */
-  async function open({ name = `p${++count}`, kept, slow = Number(process.env.SLOW ?? 0.15), lang = 'en-US', dark = false, ready = true, scale = 1 } = {}) {
-    const url = `http://127.0.0.1:${s.port}/?${new URLSearchParams({ t: name, slow, port: s.port, allow: JSON.stringify(allow) })}`;
+  async function open({ name = `p${++count}`, kept, slow = Number(process.env.SLOW ?? 0.15), lang = 'en-US', dark = false, ready = true, scale = 1, anywhere = false } = {}) {
+    const url = `http://127.0.0.1:${s.port}/?${new URLSearchParams({ t: name, slow, port: s.port, allow: JSON.stringify(anywhere ? [...allow, '*'] : allow) })}`;
     const p = await b.page(null, { width: 390, height: 780, scale, dark, locale: lang, before: `${kept ? `for (const [k, v] of Object.entries(${JSON.stringify(kept)})) if (localStorage.getItem('${name}/coding.' + k) === null) localStorage.setItem('${name}/coding.' + k, typeof v === 'string' ? v : JSON.stringify(v));` : ''}${host}` });
     await p.go(url);
     if (ready) await p.until(() => window.host.page?.text.length > 0);

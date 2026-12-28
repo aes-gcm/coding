@@ -101,6 +101,10 @@ changed in the middle of a chat.
 The system prompt is short and neutral: a small screen, be brief, no Markdown, use your tools. What the user writes under
 "Instructions" comes after it.
 
+**Another address:** the user can type in the address of a service that is not listed, and say which of the four ways it talks. The
+page tries it with and without `/v1` and keeps the one that answers. A service that does not list its models gets one by its name.
+It has to allow calls from web pages (CORS), like all the others.
+
 **Searching the web:** Anthropic, OpenAI, Gemini 3 and later, xAI, OpenRouter and gpt-oss at Groq search by themselves. The others
 get a tool that uses the user's key for Serper, Tavily or Exa, or Exa's open server without one.
 
@@ -162,6 +166,12 @@ A new language: a file in `src/words`, a line in `src/words/all.ts` and in `src/
   address typed by the user is data, and is only ever sent to the model's service.
 - `node scripts/pack.mjs --shop <folder>` makes the package, the icon, the background and the texts of `shop/`. The pictures come from
   `node test/simulator.mjs <evenhub-simulator> <language>`.
+- Besides the exact addresses the list has a `*`, for the address that a user types in. Even's documents say that stars are not
+  supported and that a page cannot reach any address it likes. Published apps have `*` or `https://*.ts.net` on their lists
+  all the same, and whether the phone or only the review looks at the list is an open question
+  ([evenhub-templates#1](https://github.com/even-realities/evenhub-templates/issues/1)). **Not tried on a phone yet.** Where it is
+  blocked, the page says that the address cannot be reached, and the exact addresses go on working. The tests run without the star,
+  so that a forgotten address is still noticed.
 - The `package_id` cannot be changed after the first upload.
 
 ## Tests

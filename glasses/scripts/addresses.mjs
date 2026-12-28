@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 const [manifest = 'app.json', dist = 'dist'] = process.argv.slice(2);
-const list = new Set(JSON.parse(readFileSync(manifest, 'utf8')).permissions.find((p) => p.name === 'network').whitelist), bad = new Map(), used = new Set();
+const list = new Set(JSON.parse(readFileSync(manifest, 'utf8')).permissions.find((p) => p.name === 'network').whitelist.filter((w) => w !== '*')), bad = new Map(), used = new Set();
 /** Names, which nobody ever loads. */
 const NAMES = /^http:\/\/www\.w3\.org\/(1999\/xlink|2000\/svg|1999\/xhtml|XML\/1998\/namespace|1998\/Math\/MathML)/;
 const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));

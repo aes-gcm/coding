@@ -2,6 +2,7 @@
 // lets a page talk only to what is on its list, and app.json is made from these.
 
 export type Format = 'responses' | 'chat' | 'anthropic' | 'gemini';
+export const FORMATS: readonly { id: Format; name: string }[] = [{ id: 'chat', name: 'OpenAI Chat Completions' }, { id: 'responses', name: 'OpenAI Responses' }, { id: 'anthropic', name: 'Anthropic Messages' }, { id: 'gemini', name: 'Google Gemini' }];
 
 export interface Known {
   id: string; name: string; address: string; format: Format;
@@ -28,10 +29,25 @@ export const KNOWN: readonly Known[] = [
   ...OWN,
 ];
 
-export const known = (id: string): Known | undefined => KNOWN.find((k) => k.id === id);
+/** Services at an address that the user typed in. The settings have them; here they are only found by their id like the others. */
+let typed: Known[] = [];
+export const isTyped = (id: string): boolean => id.startsWith('mine-');
+export const hostOf = (address: string): string => { try { return new URL(address).host; } catch { return address; } };
+export function learn(l: readonly Service[]): void { typed = l.filter((s) => isTyped(s.id) && s.address).map((s) => ({ id: s.id, name: s.name || hostOf(s.address!), address: s.address!, format: s.format ?? 'chat' })); }
+
+export const known = (id: string): Known | undefined => KNOWN.find((k) => k.id === id) ?? typed.find((k) => k.id === id);
+export const everyone = (): Known[] => [...KNOWN, ...typed];
+
+/** What was pasted, without the path of a request, or null when it is no address. */
+export function bareAddress(s: string): string | null {
+  let u: URL;
+  try { u = new URL(s.trim()); } catch { return null; }
+  if (!/^https?:$/.test(u.protocol) || !u.hostname) return null;
+  return u.origin + u.pathname.replace(/\/+$/, '').replace(/\/(chat\/completions|completions|messages|responses|models)$/, '').replace(/\/+$/, '');
+}
 
 /** What the user has made of one of them. */
-export interface Service { id: string; key: string; /** as the service said last */ models: string[]; /** written by hand */ own: string[] }
+export interface Service { id: string; key: string; /** as the service said last */ models: string[]; /** written by hand */ own: string[]; /** Only of an address that the user typed in. */ name?: string; address?: string; format?: Format }
 
 export type Effort = 'off' | 'low' | 'medium' | 'high';
 export const EFFORTS: readonly Effort[] = ['off', 'low', 'medium', 'high'];

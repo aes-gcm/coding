@@ -2,13 +2,13 @@
   "package_id": "io.github.aesgcm.coding",
   "edition": "202601",
   "name": "coding",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "min_sdk_version": "0.0.16",
   "entrypoint": "index.html",
   "permissions": [
     {
       "name": "network",
-      "desc": "Sends your question, voice and photos straight to the AI and speech services you chose, with your own key, and looks up Wikipedia, photos and weather. coding has no server of its own.",
+      "desc": "Sends your question, voice and photos straight to the AI and speech services you chose, with your own key, and looks up Wikipedia, photos and weather. Any other address is one that you typed in yourself. coding has no server of its own.",
       "whitelist": [
         "https://api.anthropic.com",
         "https://api.deepgram.com",
@@ -62,7 +62,8 @@
         "wss://api.openai.com",
         "wss://generativelanguage.googleapis.com",
         "wss://streaming.assemblyai.com",
-        "wss://stt-rt.soniox.com"
+        "wss://stt-rt.soniox.com",
+        "*"
       ]
     },
     {

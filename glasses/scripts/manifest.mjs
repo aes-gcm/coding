@@ -12,6 +12,8 @@ const all = [...KNOWN.map((k) => k.address), ...mine.map((o) => o.address), ...O
 export const whitelist = [...new Set(all.map((u) => { const x = new URL(u); return `${x.protocol}//${x.host}`; }))].sort();
 for (const w of whitelist) if (!/^(https|wss):\/\/[a-z0-9.-]+$/.test(w)) throw new Error(`Not an address the Even app takes: ${w}`);
 
+/** For the service at an address that the user types in. Even's documents say that stars are not supported; published apps have them. */
+const ANY = '*';
 const app = {
   package_id: own ? 'io.github.aesgcm.codingown' : 'io.github.aesgcm.coding',
   edition: '202601',
@@ -20,7 +22,7 @@ const app = {
   min_sdk_version: pack.dependencies['@evenrealities/even_hub_sdk'],
   entrypoint: 'index.html',
   permissions: [
-    { name: 'network', desc: 'Sends your question, voice and photos straight to the AI and speech services you chose, with your own key, and looks up Wikipedia, photos and weather. coding has no server of its own.', whitelist },
+    { name: 'network', desc: 'Sends your question, voice and photos straight to the AI and speech services you chose, with your own key, and looks up Wikipedia, photos and weather. Any other address is one that you typed in yourself. coding has no server of its own.', whitelist: [...whitelist, ANY] },
     { name: 'g2-microphone', desc: 'Hears your question while you hold the temple or the ring, or after a tap until you stop speaking. Also when you try your voice in the settings. It is off at all other times.' },
     { name: 'phone-microphone', desc: 'Hears your question through the phone instead, if you choose that in Settings, Voice.' },
     { name: 'camera', desc: 'Takes a photo with the phone when you want to ask about something you see.' },

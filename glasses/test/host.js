@@ -84,7 +84,7 @@
 
   // ---- the network: only what the package may reach, and all of it leads to the stand -------------------
   const real = window.fetch.bind(window), Real = window.WebSocket;
-  const lead = (u) => { const x = new URL(u, location.href); if (x.host === location.host || x.protocol === 'data:' || x.protocol === 'blob:') return u; const o = `${x.protocol}//${x.host}`; if (!whitelist.includes(o)) { bad(`not on the whitelist: ${o}`); throw new TypeError('Failed to fetch'); } return `${x.protocol === 'wss:' ? 'ws' : 'http'}://127.0.0.1:${port}/to/${x.host}${x.pathname}${x.search}`; };
+  const lead = (u) => { const x = new URL(u, location.href); if (x.host === location.host || x.protocol === 'data:' || x.protocol === 'blob:') return u; const o = `${x.protocol}//${x.host}`; if (!whitelist.includes(o) && !whitelist.includes('*')) { bad(`not on the whitelist: ${o}`); throw new TypeError('Failed to fetch'); } return `${x.protocol === 'wss:' ? 'ws' : 'http'}://127.0.0.1:${port}/to/${x.host}${x.pathname}${x.search}`; };
   window.fetch = async (u, o) => { const to = lead(typeof u === 'string' ? u : u.url); if (to !== u) { H.requests.push(`${o?.method ?? 'GET'} ${String(u).slice(0, 160)}`); if (H.offline) throw new TypeError('Failed to fetch'); } return real(to, { ...o, ...(to !== u ? { redirect: o?.redirect } : {}) }); };
   window.WebSocket = class extends Real { constructor(u, p) { const to = lead(u); H.requests.push(`WS ${String(u).slice(0, 90)} ${JSON.stringify(p ?? '')}`); super(H.offline ? 'ws://127.0.0.1:1/' : to, p); } };
 })();

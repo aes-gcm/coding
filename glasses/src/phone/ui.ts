@@ -3,7 +3,7 @@
 import { stamp, gray } from '../glass/gray.ts';
 import { MARK } from '../glass/pixels.ts';
 import { type Entry, type Line, type Picture, type Said } from '../core/chats.ts';
-import { EFFORTS, type Effort, KNOWN, type Known, allModels, firstModel, forTalk, keyTail, known, modelName } from '../core/services.ts';
+import { EFFORTS, type Effort, FORMATS, type Format, KNOWN, type Known, allModels, everyone, firstModel, forTalk, hostOf, isTyped, keyTail, known, modelName } from '../core/services.ts';
 import { type Kit, type McpServer, type Settings, type VoiceId, keyOf } from '../core/settings.ts';
 import { newId } from '../core/chats.ts';
 import { PAINTERS, chosenPainter } from '../tools/painters.ts';
@@ -208,16 +208,16 @@ export class Phone {
     return { name: 'welcome', form: true, draw: () => [
       this.#bar('coding'),
       h('div', { class: 'scroll' }, h('div', { class: 'hello' }, bigMark(6), h('h2', null, t('welcome')), h('p', null, t('welcomeAbout'))),
-        h('div', { class: 'head' }, t('chooseService')), h('div', { class: 'group' }, KNOWN.map((k) => this.#row({ name: k.name, about: this.#does(k), go: () => this.#push(this.#service(k, true)) }))),
+        h('div', { class: 'head' }, t('chooseService')), h('div', { class: 'group' }, KNOWN.map((k) => this.#row({ name: k.name, about: this.#does(k), go: () => this.#push(this.#service(k, true)) })), this.#row({ name: t('ownAddress'), about: t('ownAddressAbout'), go: () => this.#push(this.#ownAddress(true)) })),
         h('div', { class: 'note' }, t('oneKeyIsEnough')), h('div', { class: 'foot' }))] };
   }
   /** One service: its key, checked as soon as it is there, and its models. */
-  #service(k: Known, first = false): Screen {
+  #service(k: Known, first = false, just = false): Screen {
     const now = () => this.#host.settings.services.find((s) => s.id === k.id);
-    let typed = now()?.key ? null : '', state: 'empty' | 'checking' | 'good' | 'bad' = now()?.key ? 'good' : 'empty', words = '', turn = 0, fresh = false;
+    let typed = now()?.key ? null : '', state: 'empty' | 'checking' | 'good' | 'bad' = now()?.key ? 'good' : 'empty', words = '', turn = 0, fresh = just;
     const check = async (key: string) => {
       const mine = ++turn;
-      if (key.length < 8) { state = 'empty'; this.draw(); return; }
+      if (key.length < (isTyped(k.id) ? 1 : 8)) { state = 'empty'; this.draw(); return; }
       state = 'checking'; this.draw();
       try {
         const models = await this.#host.check(k.id, key);
@@ -225,28 +225,62 @@ export class Phone {
         this.#host.change((s) => {
           const old = s.services.find((x) => x.id === k.id);
           if (old) Object.assign(old, { key, models }); else s.services.push({ id: k.id, key, models, own: [] });
-          if (!s.chosen || !s.services.some((x) => x.id === s.chosen!.service && x.key)) s.chosen = { service: k.id, model: firstModel(k, models) };
+          const m = firstModel(k, models);
+          if (m && (!s.chosen || !s.services.some((x) => x.id === s.chosen!.service && x.key))) s.chosen = { service: k.id, model: m };
         });
         [state, typed, fresh] = ['good', null, true];
       } catch (e) { if (mine !== turn) return; [state, words] = ['bad', (e as Error).message]; }
       this.draw();
     };
     return { name: `service-${k.id}`, form: true, draw: () => {
-      const s = now(), voice = chosenVoice(this.#host.settings), usable = s ? forTalk(allModels(s)) : [];
+      const s = now(), voice = chosenVoice(this.#host.settings), usable = s ? forTalk(allModels(s)) : [], hello = first && state === 'good' && fresh && !!this.#host.settings.chosen;
       return [this.#bar(k.name), h('div', { class: 'scroll' },
         h('div', { class: 'head' }, t('key')),
         h('div', { class: 'group' }, typed === null
           ? h('div', { class: 'line' }, h('div', null, keyTail(s?.key ?? '')), h('button', { onclick: () => { typed = ''; state = 'empty'; this.draw(); } }, t('changeKey')))
           : h('div', { class: 'line' }, h('input', { class: 'field', type: 'text', placeholder: t('pasteKey'), autocapitalize: 'off', autocorrect: 'off', autocomplete: 'off', spellcheck: 'false', key: 'key', oninput: (e: Event) => { typed = (e.target as HTMLInputElement).value.trim(); const v = typed; setTimeout(() => { if (typed === v) void check(v); }, 350); } }))),
-        state === 'good' && s ? h('div', { class: 'note right' }, t('keyWorks', { n: usable.length })) : state === 'bad' ? h('div', { class: 'note wrong' }, words) : h('div', { class: 'note' }, state === 'checking' ? h('span', { class: 'moving' }, t('checking')) : t('whereKeys', { where: whereKeys(k.id) })),
+        state === 'good' && s ? (usable.length ? h('div', { class: 'note right' }, t('keyWorks', { n: usable.length })) : h('div', { class: 'note' }, t('noList'))) : state === 'bad' ? h('div', { class: 'note wrong' }, words) : h('div', { class: 'note' }, state === 'checking' ? h('span', { class: 'moving' }, t('checking')) : isTyped(k.id) ? '' : t('whereKeys', { where: whereKeys(k.id) })),
         h('div', { class: 'note' }, t('keySafety')),
-        first && state === 'good' && fresh ? h('div', { class: 'hello' }, bigMark(5), h('h2', null, t('ready')), h('p', null, voice ? t('readyAbout') : t('needVoice', { name: k.name })), !voice && h('button', { class: 'big', onclick: () => this.#push(this.#voice()) }, t('addVoice')), h('button', { class: `big${voice ? '' : ' quiet'}`, onclick: () => { this.#stack.length = 1; this.draw(); } }, t(voice ? 'done' : 'later'))) : null,
-        s?.key && !(first && fresh) ? [h('div', { class: 'head' }, t('models')), h('div', { class: 'group' },
+        isTyped(k.id) && !hello ? h('div', { class: 'group', style: 'margin-top:20px' }, this.#row({ name: t('serverAddress'), value: hostOf(k.address), go: () => this.#push(this.#ownAddress(first, k.id)) })) : null,
+        hello ? h('div', { class: 'hello' }, bigMark(5), h('h2', null, t('ready')), h('p', null, voice ? t('readyAbout') : t('needVoice', { name: k.name })), !voice && h('button', { class: 'big', onclick: () => this.#push(this.#voice()) }, t('addVoice')), h('button', { class: `big${voice ? '' : ' quiet'}`, onclick: () => { this.#stack.length = 1; this.draw(); } }, t(voice ? 'done' : 'later'))) : null,
+        s?.key && !hello ? [h('div', { class: 'head' }, t('models')), h('div', { class: 'group' },
           h('div', { class: 'line' }, h('input', { class: 'field', placeholder: t('addModel'), autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', onchange: (e: Event) => { const f = e.target as HTMLInputElement, m = f.value.trim(); f.value = ''; if (m) this.#host.change((x) => { const y = x.services.find((z) => z.id === k.id)!; if (!y.own.includes(m)) y.own.unshift(m); x.chosen = { service: k.id, model: m }; }); } })),
           usable.slice(0, 200).map((m) => this.#row({ key: m, name: modelName(m), about: m, tick: this.#host.settings.chosen?.service === k.id && this.#host.settings.chosen.model === m, go: () => this.#host.change((x) => { x.chosen = { service: k.id, model: m }; }) }))),
-          h('div', { class: 'group', style: 'margin-top:20px' }, this.#row({ name: t('refresh'), tick: false, go: () => void check(s.key) }), this.#row({ name: t('deleteKey'), bad: true, go: () => this.#ask({ title: t('deleteKeyAsk', { name: k.name }), yes: t('deleteKey'), bad: true, f: () => { this.#host.change((x) => { delete x.keys[k.id]; x.services = x.services.filter((y) => y.id !== k.id); if (x.chosen?.service === k.id) { const o = x.services.find((y) => y.key), ok = o && known(o.id); x.chosen = o && ok ? { service: o.id, model: firstModel(ok, allModels(o)) } : null; } }); this.#back(); } }) }))] : null,
+          h('div', { class: 'group', style: 'margin-top:20px' }, this.#row({ name: t('refresh'), tick: false, go: () => void check(s.key) }), this.#row({ name: t('deleteKey'), bad: true, go: () => this.#ask({ title: t('deleteKeyAsk', { name: k.name }), yes: t('deleteKey'), bad: true, f: () => { this.#host.change((x) => { delete x.keys[k.id]; x.services = x.services.filter((y) => y.id !== k.id); if (x.chosen?.service === k.id) { const o = x.services.find((y) => y.key && known(y.id) && allModels(y).length), ok = o && known(o.id); x.chosen = o && ok ? { service: o.id, model: firstModel(ok, allModels(o)) } : null; } }); this.#back(); } }) }))] : null,
         h('div', { class: 'foot' }))];
     } };
+  }
+
+  /** A service at an address that the user types in: checked before it is kept. `id`: one that is there already. */
+  #ownAddress(first: boolean, id = ''): Screen {
+    const old = this.#host.settings.services.find((s) => s.id === id);
+    let [name, address, key, format]: [string, string, string, Format] = [old?.name ?? '', old?.address ?? '', old?.key ?? '', old?.format ?? 'chat'], state: 'empty' | 'checking' | 'bad' = 'empty', words = '', turn = 0;
+    const calm = () => { turn++; [state, words] = ['empty', '']; this.draw(); };
+    const field = (hint: Word, value: string, f: (v: string) => void) => h('div', { class: 'line', key: hint }, h('input', { class: 'field', placeholder: t(hint), value, key: hint, autocapitalize: 'off', autocorrect: 'off', autocomplete: 'off', spellcheck: 'false', oninput: (e: Event) => { f((e.target as HTMLInputElement).value.trim()); calm(); } }));
+    const check = async () => {
+      const mine = ++turn;
+      [state, words] = ['checking', '']; this.draw();
+      try {
+        const got = await this.#host.checkAddress(address, format, key);
+        if (mine !== turn || !this.#stack.includes(me)) return;
+        const its = id || `mine-${newId()}`, m = firstModel({ id: its, name, address, format }, got.models);
+        this.#host.change((s) => {
+          const x = { id: its, key, models: got.models, own: old?.own ?? [], name, address: got.address, format }, i = s.services.findIndex((y) => y.id === its);
+          if (i < 0) s.services.push(x); else s.services[i] = x;
+          if (m && (!s.chosen || !s.services.some((y) => y.id === s.chosen!.service && y.key))) s.chosen = { service: its, model: m };
+        });
+        this.#stack = this.#stack.filter((x) => x !== me && x.name !== `service-${its}`);
+        this.#push(this.#service(known(its)!, first, true));
+      } catch (e) { if (mine !== turn) return; [state, words] = ['bad', (e as Error).message]; this.draw(); }
+    };
+    const me: Screen = { name: `address-${id}`, form: true, draw: () => [this.#bar(t('ownAddress')), h('div', { class: 'scroll' },
+      h('div', { class: 'group' }, field('serverAddress', address, (v) => { address = v; }), old ? null : field('key', key, (v) => { key = v; }), field('serverName', name, (v) => { name = v; })),
+      h('div', { class: 'note' }, t('ownAddressNote')),
+      h('div', { class: 'head' }, t('talksLike')), h('div', { class: 'group' }, FORMATS.map((f) => this.#row({ key: f.id, name: f.name, tick: format === f.id, go: () => { format = f.id; calm(); } }))),
+      h('div', { class: `note${state === 'bad' ? ' wrong' : ''}` }, state === 'checking' ? h('span', { class: 'moving' }, t('checking')) : words),
+      h('div', { class: 'hello', style: 'padding-top:0' }, h('button', { class: 'big', disabled: !address || !key || state === 'checking', onclick: () => void check() }, t('checkIt'))),
+      h('div', { class: 'note' }, t('keySafety')), h('div', { class: 'foot' }))] };
+    return me;
   }
 
   // ---- settings ----------------------------------------------------------------------------------
@@ -276,10 +310,11 @@ export class Phone {
   }
   #services(): Screen {
     return { name: 'services', form: true, draw: () => {
-      const has = (k: Known) => this.#host.settings.services.find((s) => s.id === k.id && s.key), mine = KNOWN.filter(has), other = KNOWN.filter((k) => !has(k));
+      const has = (k: Known) => this.#host.settings.services.find((s) => s.id === k.id && s.key), mine = everyone().filter(has), other = KNOWN.filter((k) => !has(k));
       return [this.#bar(t('services')), h('div', { class: 'scroll' },
         mine.length ? h('div', { class: 'group' }, mine.map((k) => this.#row({ name: k.name, about: this.#does(k), value: keyTail(has(k)!.key), go: () => this.#push(this.#service(k)) }))) : null,
         other.length ? [h('div', { class: 'head' }, t('add')), h('div', { class: 'group' }, other.map((k) => this.#row({ name: k.name, about: this.#does(k), go: () => this.#push(this.#service(k)) })))] : null,
+        h('div', { class: 'group', style: 'margin-top:20px' }, this.#row({ name: t('ownAddress'), about: t('ownAddressAbout'), go: () => this.#push(this.#ownAddress(false)) })),
         h('div', { class: 'note' }, t('servicesAbout')), h('div', { class: 'note' }, t('keySafety')), h('div', { class: 'foot' }))];
     } };
   }

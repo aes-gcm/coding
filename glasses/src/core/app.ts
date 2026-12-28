@@ -2,14 +2,14 @@
 import { AppLocationAccuracy, type EvenAppBridge } from '@evenrealities/even_hub_sdk';
 import type { Page } from '../glass/page.ts';
 import type { Host, Live, Question } from '../phone/host.ts';
-import { models } from '../providers/ask.ts';
+import { models, tryAddress } from '../providers/ask.ts';
 import { smaller } from '../tools/images.ts';
 import { server } from '../tools/tools.ts';
 import { Listening, Microphone, noMic } from '../voice/listening.ts';
 import { checkVoice } from '../voice/scribes.ts';
 import { setLanguage, t } from '../words/index.ts';
 import { type Asked, type Chat, Chats, type Line, type Picture, type Said, newChat, newId } from './chats.ts';
-import { known } from './services.ts';
+import { known, type Format, isTyped, learn } from './services.ts';
 import { type Settings, type VoiceId, fresh, keyOf, load, save } from './settings.ts';
 import { Store } from './store.ts';
 import { answer } from './talk.ts';
@@ -42,6 +42,7 @@ export class App implements Host {
   async start(phoneLanguages: readonly string[]): Promise<void> {
     this.#phone = phoneLanguages;
     this.settings = await load(this.#store);
+    learn(this.settings.services);
     setLanguage(this.settings.language, phoneLanguages);
     await this.chats.load();
     this.tell();
@@ -57,6 +58,7 @@ export class App implements Host {
   tell(): void { for (const f of [...this.#hears]) f(); }
   change(f: (s: Settings) => void): void {
     f(this.settings);
+    learn(this.settings.services);
     setLanguage(this.settings.language, this.#phone);
     void save(this.#store, this.settings);
     this.#prepare();
@@ -208,7 +210,8 @@ export class App implements Host {
 
   // ---- checking -----------------------------------------------------------------------------------
 
-  check(service: string, key: string): Promise<string[]> { return models(known(service)!, key); }
+  async check(service: string, key: string): Promise<string[]> { const k = known(service)!; return isTyped(service) ? (await tryAddress(k.address, k.format, key)).models : models(k, key); }
+  checkAddress(address: string, format: Format, key: string): Promise<{ address: string; models: string[] }> { return tryAddress(address, format, key); }
   checkVoice(id: string, key: string): Promise<void> { return checkVoice(id as VoiceId, key); }
 
   /** The program is being left: nothing stays on. */
