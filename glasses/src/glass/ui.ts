@@ -187,16 +187,19 @@ export class Glasses {
     const back = v.back;
     void this.#app.heard().then((words) => {
       if (this.#view !== v) return;
-      if (words) { this.#go({ kind: 'chat', at: null }); this.#app.say(words, { wants: v.wants }); } else this.#go({ kind: 'say', text: t('heardNothing'), back });
+      if (words) { this.#go({ kind: 'chat', at: null }); this.#app.say(words, { wants: v.wants }); } else this.#nothing(back);
     }, (e: Error) => this.#lost(e, v, back));
     this.draw();
   }
+
+  /** Said, and gone again by itself: nothing has to be turned away. */
+  #nothing(back: View): void { const v: View = { kind: 'say', text: t('heardNothing'), back }; this.#go(v); setTimeout(() => { if (this.#view === v) this.#go(back); }, 2200); }
 
   /** Nobody could write it down. The recording is still there: a tap sends it again. */
   #lost(e: Error, v: View, back: View): void {
     if (this.#view !== v) return;
     const again = this.#app.retry;
-    this.#go({ kind: 'say', text: e.message, back, retry: again ? () => { const w: View = { kind: 'listen', back, writing: true }; this.#go(w); void again().then((words) => { if (this.#view !== w) return; if (words) { this.#go({ kind: 'chat', at: null }); this.#app.say(words); } else this.#go({ kind: 'say', text: t('heardNothing'), back }); }, (x: Error) => this.#lost(x, w, back)); } : undefined });
+    this.#go({ kind: 'say', text: e.message, back, retry: again ? () => { const w: View = { kind: 'listen', back, writing: true }; this.#go(w); void again().then((words) => { if (this.#view !== w) return; if (words) { this.#go({ kind: 'chat', at: null }); this.#app.say(words); } else this.#nothing(back); }, (x: Error) => this.#lost(x, w, back)); } : undefined });
   }
 
   // ---- turning ------------------------------------------------------------------------------------

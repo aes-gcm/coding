@@ -33,7 +33,7 @@ const text = (x: unknown): string => (typeof x === 'string' ? x.trim() : x === u
 
 const TOOLS = {
   number: tool('show_number', 'Shows one number large, with a line under it, when the answer is a number: a sum, a price, a temperature, a time. Then say no more than is needed.', { value: str('Digits and signs only, at most 10 characters, for example "45 €", "+18°", "7:10"'), about: str('What it is, a few words') }, ['value', 'about'], async (i, r) => { r.said.number = { value: text(i.value).slice(0, 14), about: text(i.about).slice(0, 90) }; return 'It is shown.'; }),
-  ask: tool('ask_user', 'Asks the user to choose, when the answer depends on it. They see a list and tap.', { question: str('Short'), options: { type: 'array', items: { type: 'string' }, minItems: 2, maxItems: 6, description: 'A few words each' } }, ['question', 'options'], async (i, r) => {
+  ask: tool('ask_user', 'Asks the user to choose, when the answer depends on it. They see a list and tap. Not for finding out what was meant by a word that was written down wrong: take the likeliest.', { question: str('Short'), options: { type: 'array', items: { type: 'string' }, minItems: 2, maxItems: 6, description: 'A few words each' } }, ['question', 'options'], async (i, r) => {
     const o = (Array.isArray(i.options) ? i.options : []).map(text).filter(Boolean).slice(0, 8);
     if (o.length < 2) return { text: 'Give at least two options.', failed: true };
     const n = await r.ask(text(i.question), '', o);

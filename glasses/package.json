@@ -1,6 +1,6 @@
 {
   "name": "coding-glasses",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "coding for Even G2 glasses: a voice assistant with any model, with your own keys",
   "type": "module",

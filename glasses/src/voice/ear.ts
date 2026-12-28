@@ -10,6 +10,8 @@ export class Ear {
   heard = false;
   /** Milliseconds since the last voice; before the first one, since the beginning. */
   quiet = 0;
+  /** Milliseconds of voice altogether: a knock on the glasses is short. */
+  voiced = 0;
   #floor = 200; #rest: number[] = []; #loud = 0;
 
   take(pcm: Uint8Array): void {
@@ -26,10 +28,10 @@ export class Ear {
   #slice(rms: number): void {
     // The noise of the place: it falls at once and rises slowly.
     this.#floor = rms < this.#floor ? this.#floor * 0.6 + rms * 0.4 : Math.min(this.#floor * 1.012 + 0.4, 2600);
-    const loud = rms > Math.max(180, this.#floor * 2.6);
+    const loud = rms > Math.max(120, this.#floor * 2.6);
     this.#loud = loud ? this.#loud + 1 : 0;
     // One knock is no voice.
-    if (this.#loud >= 2) { this.heard = true; this.quiet = 0; } else if (!loud) this.quiet += 50;
+    if (this.#loud >= 2) { this.heard = true; this.quiet = 0; this.voiced += this.#loud === 2 ? 100 : 50; } else if (!loud) this.quiet += 50;
     this.levels.push(Math.min(1, Math.max(0, Math.log10(Math.max(1, rms / Math.max(60, this.#floor))) / 1.5)));
     if (this.levels.length > 400) this.levels.splice(0, 200);
   }

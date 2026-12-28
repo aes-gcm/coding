@@ -100,6 +100,11 @@ in for a page, and Groq has nothing live: both get the recording at the end.
 "Automatic" takes the first of ElevenLabs, Soniox, Deepgram, AssemblyAI, Gemini, OpenAI, Groq, Mistral that there is a key for.
 ElevenLabs does not serve every network. It answers with a redirect then, and the app says so.
 
+**Words out of nothing.** Out of noise these services make a "yes", a "thank you" or the last line of a film's subtitles. Such texts
+are not sent (`voice/meant.ts`), unless the last answer asked something and a voice was really there. People whisper, so words,
+names and numbers come out wrong; the system prompt tells the model to take what sounds alike and makes sense, and to answer at
+once, without asking back and without correcting.
+
 ## The prompter
 
 For a meeting or a talk: the glasses hear all of it, and hints show by themselves (`core/prompter.ts`). What it leans on is a text
@@ -112,7 +117,7 @@ that the user puts in on the phone, by hand or from a file.
   written down for good are hardly different, it is not asked again; when more was said before anything shows, the older question
   is taken back.
 - It answers "-" when no hint is needed, and nothing changes. A hint is at most 220 characters, so nothing has to be turned, and
-  stays 2.5 s at least.
+  stays 2.5 s at least. By itself it never shows the same twice: the prompt says so, and the first lines are compared.
 - A text up to 24,000 characters goes along whole, where services can keep it. Of a longer one only the places that fit what is
   being said (`core/sheets.ts`), found on the phone: that takes no time, and the request stays small.
 - With "Hints by themselves" off nothing is sent at all. The phone remembers the last 90 seconds of speech, and holding (or a tap) has

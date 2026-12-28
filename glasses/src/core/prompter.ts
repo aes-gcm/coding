@@ -4,6 +4,7 @@
 import { ask } from '../providers/ask.ts';
 import { t } from '../words/index.ts';
 import type { Microphone } from '../voice/listening.ts';
+import { meant } from '../voice/meant.ts';
 import { Stream, type Who } from '../voice/stream.ts';
 import { isAbort } from './http.ts';
 import { known } from './services.ts';
@@ -14,13 +15,13 @@ import { Finder, type Sheet } from './sheets.ts';
 const WHOLE = 24_000, HEARD = 2600;
 /** As long a hint stays at least, unless one asks for another. */
 const STAYS = 2500;
-export interface Hint { text: string; /** How much had been said then. */ after: number }
+export interface Hint { text: string; /** How much had been said then. */ after: number; /** When it was there. */ at: number }
 
 export function system(s: Settings, sheet: Sheet): string {
   return [
-    'You are a prompter in the user\'s smart glasses. You hear a conversation that is going on right now, written down by a machine: words may be wrong, and it is not always sure who spoke ([me] is the user, [them] somebody else, [?] unknown). The user reads what you write at a glance, while talking.',
-    'Write exactly one of these two:\n1. A single "-" when no hint is needed: nothing was asked, it is small talk, the user is doing well, or what shows on the glasses still fits.\n2. The hint: what the user can say now, or the fact that is needed now. The first line is the heart of it, at most 8 words, ready to be said aloud. Then, only if it helps, up to 3 short lines with figures, names or arguments. At most 220 characters altogether.',
-    'Take facts from the material first. What is not in it you may take from what you know; put "?" behind what you are not sure of, and never make up figures or names. The language is that of the conversation. No introduction, no Markdown, no quotation marks.',
+    'You are a prompter in the user\'s smart glasses. You hear a conversation that is going on right now, written down by a machine, often from a whisper or from far away: words, names and numbers may be wrong. Take them for what sounds alike and makes sense, and say nothing about it. It is not always sure who spoke ([me] is the user, [them] somebody else, [?] unknown). The user reads what you write at a glance, while talking.',
+    'Write exactly one of these two:\n1. A single "-" when no hint is needed: nothing was asked, it is a greeting, small talk, noise or something about the order of the day, the user surely knows the answer, is doing well, or a hint that was shown before still fits. When in doubt, "-".\n2. The hint: what the user can say now, or the fact that is needed now. The first line is the heart of it, at most 8 words, ready to be said aloud. Then, only if it helps, up to 3 short lines with figures, names or arguments. At most 220 characters altogether.',
+    'Take facts from the material first. What is not in it you may take from what you know; put "?" behind what you are not sure of, and never make up figures or names. The language is that of the conversation. No introduction, no Markdown, no quotation marks. Never show again what you have shown, not in other words either: only what is new.',
     sheet.how.trim() ? `What it is about, from the user:\n${sheet.how.trim()}` : '',
     s.memory.length && !s.tools.off.includes('memory') ? `About the user:\n${s.memory.map((m) => `- ${m.text}`).join('\n')}` : '',
     sheet.text.trim() && sheet.text.length <= WHOLE ? `The material:\n${sheet.text.trim()}` : '',
@@ -32,6 +33,8 @@ export function alike(a: string, b: string): boolean {
   const x = plain(a), y = plain(b), had = new Set(x), more = y.filter((w) => !had.has(w)).length;
   return x.length > 0 && more <= Math.max(0, Math.floor(y.length * 0.15)) && Math.abs(x.length - y.length) <= Math.max(1, y.length * 0.2);
 }
+/** Do two lines say the same, in nearly the same words? */
+export function same(a: string, b: string): boolean { const x = new Set(plain(a)), y = new Set(plain(b)), both = [...x].filter((w) => y.has(w)).length; return both > 0 && both / (x.size + y.size - both) >= 0.6; }
 const tidy = (s: string): string => s.replace(/\*\*|__|`/g, '').replace(/^\s*[-–—•]\s+/, '').replace(/\n\s*\n+/g, '\n').trim();
 /** A dash, and nothing else. */
 const nothing = (s: string): boolean => !/[\p{L}\p{N}]/u.test(s);
@@ -84,20 +87,24 @@ export class Prompter {
   #now(): void { this.#asked = { piece: this.#stream.piece, text: this.#stream.words }; this.#ask(true); }
   /** Something was said. Is it new enough to ask about? */
   #consider(piece: number, text: string): void {
-    if (!this.sheet.auto || this.#over || (plain(text).length < 2 && !/[?？]/.test(text)) || (this.#asked.piece === piece && alike(this.#asked.text, text))) return;
+    if (!this.sheet.auto || this.#over || !meant(text, 1000) || (plain(text).length < 2 && !/[?？]/.test(text)) || (this.#asked.piece === piece && alike(this.#asked.text, text))) return;
     // What shows already is finished first. What does not show yet was about less than is known now.
     if (this.#run && this.writing) { this.#again = { piece, text }; return; }
     this.#asked = { piece, text };
     this.#ask(false);
   }
+  /** What is being read is not taken away at once. */
+  async #read(): Promise<void> { const rest = STAYS - (performance.now() - this.#shown); if (rest > 0) await new Promise((r) => setTimeout(r, rest)); }
+  /** Is it what shows already, or what was shown a moment ago? */
+  #stale(s: string, shown: readonly Hint[]): boolean { const head = tidy(s).split('\n')[0]!; return shown.some((h, i) => (i === shown.length - 1 || performance.now() - h.at < 60_000) && same(head, h.text.split('\n')[0]!)); }
   #ask(now: boolean): void {
     const s = this.#settings(), c = s.chosen, k = c && known(c.service);
     if (this.#over || !c || !k) return;
     this.#run?.abort();
-    const run = (this.#run = new AbortController()), said = this.#said(), after = this.heard.length, shows = this.hints[this.hints.length - 1]?.text ?? '';
+    const run = (this.#run = new AbortController()), said = this.#said(), after = this.heard.length, shown = this.hints.slice(-4), shows = shown.map((x) => x.text).join('\n\n');
     [this.#again, this.writing, this.thinking] = [null, '', true];
     const places = this.#finder?.find(`${said.slice(-900)}`);
-    const text = [places ? `From the material:\n${places}` : '', `The conversation up to now:\n${said || '(nothing was said yet)'}`, shows ? `On the glasses now:\n${shows}` : '', now ? 'The user asks for a hint now: do not answer with "-".' : ''].filter(Boolean).join('\n\n');
+    const text = [places ? `From the material:\n${places}` : '', `The conversation up to now:\n${said || '(nothing was said yet)'}`, shows ? `Hints that were shown, the last one is on the glasses now:\n${shows}` : '', now ? 'The user asks for a hint now: do not answer with "-".' : ''].filter(Boolean).join('\n\n');
     this.#tell();
     void (async () => {
       let full = '';
@@ -108,15 +115,16 @@ export class Prompter {
           full += p.text;
           if (nothing(full)) continue;
           clearTimeout(late);
-          // What is being read is not taken away at once.
-          const rest = now || this.writing ? 0 : STAYS - (performance.now() - this.#shown);
-          if (rest > 0) await new Promise((r) => setTimeout(r, rest));
+          // By itself it never says the same again. The first line tells.
+          if (!now && !this.writing) { if (!tidy(full).includes('\n')) continue; if (this.#stale(full, shown)) return; }
+          if (!now && !this.writing) await this.#read();
           if (this.#run !== run) return;
           this.writing = tidy(full);
           this.#tell();
         }
+        if (!nothing(full) && !now && !this.writing) await this.#read();
         if (this.#run !== run) return;
-        if (!nothing(full)) { this.hints.push({ text: tidy(full), after }); this.#shown = performance.now(); }
+        if (!nothing(full) && (now || this.writing || !this.#stale(full, shown))) { this.hints.push({ text: tidy(full), after, at: performance.now() }); this.#shown = performance.now(); }
         this.#dumb = '';
       } catch (e) { if (this.#run !== run) return; if (!isAbort(e) || run.signal.reason instanceof Error) this.#dumb = isAbort(e) ? t('tooLong') : (e as Error).message; }
       finally {

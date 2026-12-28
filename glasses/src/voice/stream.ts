@@ -6,6 +6,7 @@
 import type { Settings } from '../core/settings.ts';
 import { Ear, RATE, join } from './ear.ts';
 import type { Microphone } from './listening.ts';
+import { invented } from './meant.ts';
 import { type Scribe, scribe } from './scribes.ts';
 
 export type Who = 'me' | 'them' | '';
@@ -49,7 +50,7 @@ export class Stream {
       this.sent += msOf(pcm.length) / 1000;
       if (this.#over) return;
       this.onTrouble(null);
-      if (text) this.onSaid(text, l.every((p) => p.who === last.who) ? last.who : '', last.piece);
+      if (text && !invented(text)) this.onSaid(text, l.every((p) => p.who === last.who) ? last.who : '', last.piece);
     } catch (e) { if (this.#over) return; this.#kept.unshift(...l); this.onTrouble(e as Error); }
   }
   #forget(): void { const now = Date.now(); while (this.#kept.length && (now - this.#kept[0]!.at > OLD || (this.#kept.length > 1 && msOf(this.#kept.reduce((k, p) => k + p.pcm.length, 0)) > REMEMBERS))) this.#kept.shift(); }
@@ -107,7 +108,7 @@ export class Stream {
     this.sent += msOf(n.bytes) / 1000;
     const text = n.scribe.finish(join(n.parts)), who = speaker(n);
     // In the order in which it was said, however long each of them takes.
-    this.#order = this.#order.then(() => text).then((w) => { if (this.#over) return; this.onTrouble(null); if (!this.#now?.words) this.words = ''; if (w) this.onSaid(w, who, n.piece); }, (e: Error) => { if (!this.#over) this.onTrouble(e); });
+    this.#order = this.#order.then(() => text).then((w) => { if (this.#over) return; this.onTrouble(null); if (!this.#now?.words) this.words = ''; if (w && !invented(w)) this.onSaid(w, who, n.piece); }, (e: Error) => { if (!this.#over) this.onTrouble(e); });
   }
 }
 /** The Even app says for each piece of sound who it came from, as far as it can tell. */

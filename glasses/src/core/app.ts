@@ -6,6 +6,7 @@ import { models, tryAddress } from '../providers/ask.ts';
 import { smaller } from '../tools/images.ts';
 import { server } from '../tools/tools.ts';
 import { Listening, Microphone, noMic } from '../voice/listening.ts';
+import { meant } from '../voice/meant.ts';
 import { checkVoice } from '../voice/scribes.ts';
 import { chosenVoice } from '../voice/voices.ts';
 import { language, setLanguage, t } from '../words/index.ts';
@@ -196,12 +197,14 @@ export class App implements Host {
   quiet(): void { const l = this.#listening; this.#listening = null; l?.cancel(); if (this.live.phase === 'listening' || this.live.phase === 'writing') this.live = { ...IDLE }; }
   /** The recording that nobody could write down, once more. */
   retry: (() => Promise<string>) | null = null;
-  async heard(): Promise<string> {
+  /** `raw`: as it was written down, for trying the voice. */
+  async heard(raw = false): Promise<string> {
     const l = this.#listening;
     if (!l) return '';
     if (this.live.phase === 'listening') { this.live.phase = 'writing'; this.live.status = t('writingDown'); this.tell(); }
     this.retry = null;
-    try { return await l.finish(); } catch (e) { this.retry = () => l.again(); throw e; } finally { if (this.#listening === l) this.#listening = null; if (this.live.phase === 'writing') this.live = { ...IDLE }; this.tell(); }
+    const last = this.chat.entries[this.chat.entries.length - 1], expects = last?.who === 'model' && /[?？]/.test(last.text.slice(-120)), sift = (w: string) => (raw || meant(w, l.ear.voiced, expects) ? w : '');
+    try { return sift(await l.finish()); } catch (e) { this.retry = () => l.again().then(sift); throw e; } finally { if (this.#listening === l) this.#listening = null; if (this.live.phase === 'writing') this.live = { ...IDLE }; this.tell(); }
   }
   tryVoice(on: boolean): void {
     if (!on && !this.trial?.on) { if (this.trial) { this.trial = null; this.tell(); } return; }
@@ -213,7 +216,7 @@ export class App implements Host {
     }
     const tr = this.trial!;
     tr.on = false;
-    void this.heard().then((w) => { tr.words = w || t('heardNothing'); }, (e: Error) => { tr.error = e.message; }).then(() => this.tell());
+    void this.heard(true).then((w) => { tr.words = w || t('heardNothing'); }, (e: Error) => { tr.error = e.message; }).then(() => this.tell());
   }
 
   // ---- the prompter -------------------------------------------------------------------------------
