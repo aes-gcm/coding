@@ -1,0 +1,17 @@
+{
+  "name": "coding-glasses",
+  "version": "0.1.0",
+  "private": true,
+  "description": "coding for Even G2 glasses: a voice assistant with any model, with your own keys",
+  "type": "module",
+  "license": "MIT",
+  "dependencies": {
+    "@evenrealities/even_hub_sdk": "0.0.16",
+    "@evenrealities/pretext": "0.1.4"
+  },
+  "devDependencies": {
+    "@evenrealities/evenhub-cli": "0.3.2",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

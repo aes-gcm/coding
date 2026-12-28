@@ -1,0 +1,6 @@
+<!doctype html><meta charset="utf-8"><script type="module">
+import * as tone from '/src/glass/tone.ts'; import * as page from '/src/glass/page.ts';
+const load = async (u) => { const i = new Image(); i.src = u; await i.decode(); return i; };
+window.make = async (u, W, H, kind, crop) => { const i = await load(u), p = tone.place(i.naturalWidth, i.naturalHeight, W, H, crop), c = document.createElement('canvas'); c.width = p.w; c.height = p.h; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(i, p.sx, p.sy, p.sw, p.sh, 0, 0, p.w, p.h); const g = page.round(tone.toGray(x.getImageData(0, 0, p.w, p.h), kind)); return { w: g.w, h: g.h, px: [...g.px] }; };
+window.ready = true;
+</script>

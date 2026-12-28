@@ -1,0 +1,7 @@
+node_modules/
+dist/
+dist-*/
+*.ehpk
+test/.font/
+test/out/
+own.json

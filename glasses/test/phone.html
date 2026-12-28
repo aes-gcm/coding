@@ -1,0 +1,17 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><link rel="stylesheet" href="/src/phone/style.css"></head><body><div id="app"></div><script type="module">
+import { Phone } from '/src/phone/ui.ts'; import { fresh } from '/src/core/settings.ts'; import * as P from '/src/glass/page.ts'; import * as T from '/src/glass/type.ts';
+import '/test/words-all.js';
+import { setLanguage } from '/src/words/index.ts';
+const q = new URLSearchParams(location.search); setLanguage(q.get('lang') ?? 'en');
+const s = fresh(), now = Date.now(), H = 3600e3, ru = q.get('lang') === 'ru';
+if (!q.has('new')) { s.services = [{ id: 'openai', key: 'sk-proj-made-up-key-a1b2', models: ['gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6-luna'], own: [] }, { id: 'anthropic', key: 'made-up-anthropic-key-77qz', models: ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5'], own: [] }]; s.chosen = { service: 'anthropic', model: 'claude-sonnet-5-6' }; s.keys = { elevenlabs: 'made-up-key-9f3c' }; s.phrases = ['a', 'b']; s.memory = [{ id: '1', text: ru ? 'Не ест орехи' : 'Eats no nuts', at: 1 }]; }
+const L = ru ? ['Поезда до Рима', 'Кто такая малая панда?', 'Сколько варить яйца', 'Ответ соседу про ключи', 'Прогулка на два часа', 'Что значит «сальдо»'] : ['Trains to Rome', 'What is a red panda?', 'How long to boil an egg', 'A reply about the keys', 'A walk of two hours', 'What does “escrow” mean'];
+const at = [0.2, 3, 26, 30, 80, 700];
+const chat = { id: 'c0', title: L[0], at: now, entries: [
+  { who: 'user', at: now, text: ru ? 'Какие поезда идут завтра утром до Рима и сколько стоит билет?' : 'Which trains go to Rome tomorrow morning, and what is a ticket?' },
+  { who: 'model', at: now, model: 'claude-sonnet-5-6', thoughts: '…', thought: 3, rounds: [{ text: '', calls: [{ id: '1', name: 'web_search', input: '{}', output: '' }] }], text: ru ? 'Завтра утром идут три скоростных поезда:\n\n- **7:10**, в пути 2 ч 59 мин, от 39 €\n- **8:00**, в пути 3 ч 10 мин, от 45 €\n- **9:15**, без остановок, 2 ч 40 мин, от 59 €\n\nДешевле всего взять билет сегодня: ночью цены поднимаются.' : 'Three fast trains go tomorrow morning:\n\n- **7:10**, 2 h 59 min, from €39\n- **8:00**, 3 h 10 min, from €45\n- **9:15**, non-stop, 2 h 40 min, from €59\n\nA ticket is cheapest today: prices go up overnight.' }] };
+const page = P.talk({ text: T.wrap(chat.entries[1].text.replace(/\*\*/g, '').replace(/^- /gm, '• '), P.WIDE).slice(0, 8).join('\n'), bar: { kind: 'face', face: 'ready' }, right: '1/2 ↓' });
+const hears = new Set();
+const host = { settings: s, change(f) { f(s); hears.forEach((x) => x()); }, lines: q.has('new') ? [] : L.map((title, i) => ({ id: `c${i}`, title, at: now - at[i] * H })), chat, live: { phase: 'idle', chat: '', words: '', status: '', answer: null }, question: null, answer() {}, look: async () => chat, remove: async () => {}, removeAll: async () => {}, ask() {}, again() {}, stop() {}, typing() {}, picture: async () => null, takePhoto: async () => null, check: async () => s.services[0]?.models ?? ['gpt-6.1-terra', 'gpt-6.2-sol'], checkVoice: async () => {}, checkServer: async () => [], tryVoice() {}, trial: null, screen: { page: q.has('new') ? null : page, connected: true }, listen(f) { hears.add(f); return () => hears.delete(f); } };
+window.phone = new Phone(host, document.getElementById('app')); window.host = host; window.ready = true;
+</script></body></html>

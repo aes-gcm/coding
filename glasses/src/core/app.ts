@@ -1,0 +1,211 @@
+// The program: one chat that the glasses and the phone share, what is said into it, and what comes back.
+import { AppLocationAccuracy, type EvenAppBridge } from '@evenrealities/even_hub_sdk';
+import type { Page } from '../glass/page.ts';
+import type { Host, Live, Question } from '../phone/host.ts';
+import { models } from '../providers/ask.ts';
+import { smaller } from '../tools/images.ts';
+import { server } from '../tools/tools.ts';
+import { Listening, Microphone, noMic } from '../voice/listening.ts';
+import { checkVoice } from '../voice/scribes.ts';
+import { setLanguage, t } from '../words/index.ts';
+import { type Asked, type Chat, Chats, type Line, type Picture, type Said, newChat, newId } from './chats.ts';
+import { known } from './services.ts';
+import { type McpServer, type Settings, type VoiceId, fresh, keyOf, load, save } from './settings.ts';
+import { Store } from './store.ts';
+import { answer } from './talk.ts';
+
+const IDLE: Live = { phase: 'idle', chat: '', words: '', status: '', answer: null };
+
+export class App implements Host {
+  settings: Settings = fresh();
+  chat: Chat = newChat();
+  live: Live = { ...IDLE };
+  question: Question | null = null;
+  trial: Host['trial'] = null;
+  readonly chats: Chats;
+  readonly mic: Microphone;
+  readonly bridge: EvenAppBridge;
+  screen: { page: Page | null; connected: boolean } = { page: null, connected: false };
+  /** What is typed on the phone right now. */
+  typed = '';
+  /** Photos that go with the next question. */
+  photos: Picture[] = [];
+  #store: Store; #hears = new Set<() => void>(); #run: AbortController | null = null; #listening: Listening | null = null; #reply: ((n: number) => void) | null = null; #since = 0; #tick = 0;
+
+  constructor(bridge: EvenAppBridge, store: Store) {
+    [this.bridge, this.#store] = [bridge, store];
+    this.chats = new Chats(store);
+    this.mic = new Microphone(bridge);
+    this.#tick = setInterval(() => { if (this.live.phase === 'thinking') { this.#say(); this.tell(); } }, 1000) as unknown as number;
+  }
+  async start(phoneLanguages: readonly string[]): Promise<void> {
+    this.#phone = phoneLanguages;
+    this.settings = await load(this.#store);
+    setLanguage(this.settings.language, phoneLanguages);
+    await this.chats.load();
+    this.tell();
+    this.#prepare();
+  }
+  #phone: readonly string[] = [];
+  /** Servers take a moment to say what they can: they are asked before they are needed. */
+  #prepare(): void { if (this.settings.tools.on) for (const s of this.settings.servers) if (s.on && s.via === 'page') void server(s).list().catch(() => {}); }
+
+  // ---- telling and keeping ------------------------------------------------------------------------
+
+  listen(f: () => void): () => void { this.#hears.add(f); return () => void this.#hears.delete(f); }
+  tell(): void { for (const f of [...this.#hears]) f(); }
+  change(f: (s: Settings) => void): void {
+    f(this.settings);
+    setLanguage(this.settings.language, this.#phone);
+    void save(this.#store, this.settings);
+    this.#prepare();
+    this.tell();
+  }
+  get lines(): readonly Line[] { return this.chats.list; }
+  get ready(): boolean { const c = this.settings.chosen; return !!c && !!keyOf(this.settings, c.service) && !!known(c.service); }
+  get busy(): boolean { return this.#run !== null; }
+  get listening(): Listening | null { return this.#listening; }
+
+  // ---- chats --------------------------------------------------------------------------------------
+
+  look(id: string): Promise<Chat | null> { return id === this.chat.id ? Promise.resolve(this.chat) : this.chats.open(id); }
+  /** This one is on the glasses from now on. */
+  async open(id: string): Promise<boolean> {
+    if (id === this.chat.id) return true;
+    const c = await this.chats.open(id);
+    if (!c) return false;
+    this.stop();
+    this.chat = c;
+    this.photos = [];
+    this.tell();
+    return true;
+  }
+  fresh(): void { this.stop(); if (this.chat.entries.length) this.chat = newChat(); this.photos = []; this.tell(); }
+  async remove(id: string): Promise<void> { if (id === this.chat.id) { this.stop(); this.chat = newChat(); } await this.chats.remove(id); this.tell(); }
+  async removeAll(): Promise<void> { this.stop(); this.chat = newChat(); await this.chats.removeAll(); this.tell(); }
+  picture(id: string): Promise<string | null> { return this.chats.picture(id); }
+
+  // ---- asking -------------------------------------------------------------------------------------
+
+  ask(text: string, photos: string[], chat: string | null): void { void this.#ask(text, photos, chat); }
+  async #ask(text: string, photos: string[], chat: string | null): Promise<void> {
+    if (chat === null) this.fresh(); else if (!(await this.open(chat))) return;
+    for (const p of photos) { const s = await smaller(p).catch(() => null); if (s) this.photos.push(await this.keep(s.data, s.w, s.h, t('picture'), 'taken')); }
+    this.say(text);
+  }
+  /** Into the chat on the glasses. */
+  say(text: string, o: { wants?: 'picture'; hint?: string } = {}): void {
+    const words = text.trim();
+    if (!words && !this.photos.length) return;
+    this.stop();
+    const e: Asked = { who: 'user', at: Date.now(), text: words, ...(this.photos.length ? { pictures: this.photos } : {}), ...(o.wants ? { wants: o.wants } : {}), ...(o.hint ? { hint: o.hint } : {}) };
+    this.photos = [];
+    this.typed = '';
+    this.chat.entries.push(e);
+    void this.#answer();
+  }
+  /** The last question once more. */
+  again(chat: string): void { void this.open(chat).then((ok) => { if (!ok || this.busy) return; while (this.chat.entries.length && this.chat.entries[this.chat.entries.length - 1].who === 'model') this.chat.entries.pop(); if (this.chat.entries.length) void this.#answer(); }); }
+
+  async #answer(): Promise<void> {
+    const chat = this.chat, run = (this.#run = new AbortController());
+    chat.at = Date.now();
+    this.#since = Date.now();
+    this.live = { ...IDLE, phase: 'thinking', chat: chat.id };
+    this.#say();
+    void this.chats.save(chat);
+    this.tell();
+    const said = await answer(chat, {
+      settings: this.settings, signal: run.signal, change: (f) => this.change(f), picture: (id) => this.picture(id),
+      tell: (s: Said, doing: string) => { if (this.#run !== run) return; this.live.answer = s; const writes = !doing && !!s.text; if (!writes && this.live.phase === 'answering') this.#since = Date.now(); this.live.phase = writes ? 'answering' : 'thinking'; this.#say(doing); this.tell(); },
+      ask: (title, about, options) => this.#ask1(title, about, options, run.signal),
+      keep: async (d, w, h, about, kind, from) => { const p = await this.keep(d, w, h, about, kind, from, chat.id); if (this.#run === run) { const s = this.live.answer; if (s) { p.after = s.text.length; (s.pictures ??= []).push(p); this.tell(); } } return p; },
+      where: () => this.where(),
+    });
+    // It was stopped before it had said anything: then nothing of it stays.
+    if (!(said.stopped && !said.text && !said.pictures?.length && !said.number)) chat.entries.push(said);
+    chat.at = Date.now();
+    if (this.#run === run) { this.#run = null; this.live = { ...IDLE }; this.question = null; }
+    if (this.chats.list.some((l) => l.id === chat.id)) await this.chats.save(chat);
+    this.tell();
+  }
+  #doing = '';
+  #say(doing = this.#doing): void { this.#doing = doing; this.live.status = doing || (this.live.phase === 'thinking' ? t('thinking', { s: Math.max(1, Math.round((Date.now() - this.#since) / 1000)) }) : ''); }
+
+  stop(): void { this.#reply?.(-1); this.#run?.abort(); this.quiet(); }
+  #ask1(title: string, about: string, options: string[], signal: AbortSignal): Promise<number> {
+    return new Promise((ok) => {
+      const end = (n: number) => { if (this.#reply !== end) return; this.#reply = null; this.question = null; signal.removeEventListener('abort', gone); this.tell(); ok(n); }, gone = () => end(-1);
+      this.#reply?.(-1);
+      this.#reply = end;
+      this.question = { title, about: about || undefined, options };
+      if (signal.aborted) end(-1); else signal.addEventListener('abort', gone, { once: true });
+      this.tell();
+    });
+  }
+  /** Which option; -1: none of them. */
+  answer(option: number): void { this.#reply?.(option); }
+
+  async keep(data: string, w: number, h: number, about: string, kind: Picture['kind'], from?: string, chat = this.chat.id): Promise<Picture> {
+    const p: Picture = { id: newId(), w, h, about, kind, ...(from ? { from } : {}) };
+    await this.chats.keepPicture(chat, p.id, data);
+    return p;
+  }
+  async takePhoto(from: 'camera' | 'album'): Promise<string | null> {
+    try {
+      const a = from === 'camera' ? await this.bridge.captureImageFromCamera() : await this.bridge.pickImageFromAlbum();
+      if (!a?.base64) return null;
+      const url = a.base64.startsWith('data:') ? a.base64 : `data:${/^image\//.test(a.mimeType) ? a.mimeType : 'image/jpeg'};base64,${a.base64}`;
+      return (await smaller(url)).data;
+    } catch { return null; }
+  }
+  /** Taken for the next question, from the glasses' menu. */
+  async addPhoto(from: 'camera' | 'album'): Promise<boolean> { const d = await this.takePhoto(from); if (!d) return false; const s = await smaller(d); this.photos = [await this.keep(s.data, s.w, s.h, t('picture'), 'taken')]; this.tell(); return true; }
+  async where(): Promise<{ lat: number; lon: number } | null> { try { const l = await this.bridge.getAppLocation({ accuracy: AppLocationAccuracy.Medium, timeoutMs: 9000 }); return l ? { lat: l.latitude, lon: l.longitude } : null; } catch { return null; } }
+  typing(text: string): void { if (this.typed !== text) { this.typed = text; this.tell(); } }
+
+  // ---- speaking -----------------------------------------------------------------------------------
+
+  /** Throws with words when nobody can write it down. */
+  hear(tap: boolean, on: { change(): void; end(why: 'silence' | 'nothing' | 'mic'): void }): Listening {
+    this.quiet();
+    const l = new Listening(this.mic, this.settings, tap);
+    [l.onChange, l.onEnd] = [() => { if (this.#listening === l) { this.live.words = l.words; on.change(); this.tell(); } }, on.end];
+    this.#listening = l;
+    if (!this.busy) this.live = { ...IDLE, phase: 'listening', chat: this.chat.id };
+    this.tell();
+    return l;
+  }
+  /** The microphone is off, and what it heard is thrown away. */
+  quiet(): void { const l = this.#listening; this.#listening = null; l?.cancel(); if (this.live.phase === 'listening' || this.live.phase === 'writing') this.live = { ...IDLE }; }
+  /** The recording that nobody could write down, once more. */
+  retry: (() => Promise<string>) | null = null;
+  async heard(): Promise<string> {
+    const l = this.#listening;
+    if (!l) return '';
+    if (this.live.phase === 'listening') { this.live.phase = 'writing'; this.live.status = t('writingDown'); this.tell(); }
+    this.retry = null;
+    try { return await l.finish(); } catch (e) { this.retry = () => l.again(); throw e; } finally { if (this.#listening === l) this.#listening = null; if (this.live.phase === 'writing') this.live = { ...IDLE }; this.tell(); }
+  }
+  tryVoice(on: boolean): void {
+    if (!on && !this.trial?.on) { if (this.trial) { this.trial = null; this.tell(); } return; }
+    if (on) {
+      this.trial = { on: true, words: '', level: 0, error: '' };
+      try { this.hear(true, { change: () => { const l = this.#listening; if (this.trial && l) Object.assign(this.trial, { words: l.words, level: l.ear.levels[l.ear.levels.length - 1] ?? 0 }); }, end: (w) => { if (w === 'mic') { this.quiet(); this.trial = { on: false, words: '', level: 0, error: noMic().message }; this.tell(); } else this.tryVoice(false); } }); }
+      catch (e) { this.trial = { on: false, words: '', level: 0, error: (e as Error).message }; this.tell(); }
+      return;
+    }
+    const tr = this.trial!;
+    tr.on = false;
+    void this.heard().then((w) => { tr.words = w || t('heardNothing'); }, (e: Error) => { tr.error = e.message; }).then(() => this.tell());
+  }
+
+  // ---- checking -----------------------------------------------------------------------------------
+
+  check(service: string, key: string): Promise<string[]> { return models(known(service)!, key); }
+  checkVoice(id: string, key: string): Promise<void> { return checkVoice(id as VoiceId, key); }
+  async checkServer(s: McpServer): Promise<string[]> { return (await server(s).list()).map((x) => x.name); }
+
+  /** The program is being left: nothing stays on. */
+  async leave(): Promise<void> { clearInterval(this.#tick); this.stop(); await Promise.allSettled([this.mic.stop(), this.bridge.imuControl(false), this.#store.settled()]); }
+}

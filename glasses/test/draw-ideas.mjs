@@ -1,0 +1,17 @@
+import { writeFileSync, mkdirSync } from 'node:fs';
+import { draw, sheet } from './glass.mjs';
+import { writePng } from './png.mjs';
+import * as P from '../src/glass/page.ts'; import * as T from '../src/glass/type.ts';
+const S = []; const L = (n) => '\n'.repeat(n);
+const w = (t, n = P.WIDE) => T.wrap(T.clean(t), n).slice(0, P.LINES).join('\n');
+const lv = Array.from({ length: 60 }, (_, i) => Math.min(1, Math.abs(Math.sin(i * .55) * Math.sin(i * .17 + 1)) * (0.5 + ((i * 7919) % 10) / 10)));
+S.push(P.talk({ text: L(6) + 'Зажми и говори', status: '↓ Поезда до Рима', art: P.sign('cursor') }));
+S.push(P.talk({ text: L(6) + 'Говори', bar: { kind: 'time', seconds: 1 }, right: 'Отпусти, чтобы отправить', art: P.sign(lv.slice(20)) }));
+S.push(P.talk({ text: w('Какие поезда идут завтра утром до Рима'), bar: { kind: 'voice', levels: lv, seconds: 4 }, right: 'Отпусти, чтобы отправить' }));
+S.push(P.talk({ text: w('Какие поезда идут завтра утром до Рима и сколько стоит билет?'), bright: 1, bar: { kind: 'face', face: 'think1' }, status: 'Думает 3 с' }));
+S.push(P.talk({ text: L(P.UNDER) + '18 % от 250 €', bar: { kind: 'face', face: 'ready' }, art: P.numberSign('45 €') }));
+S.push(P.keys(w('как доехать до вокзала▁', P.NARROW) + '\n\n' + '↻ вокзалу', ['другое слово', 'дописать слово', 'а б в г д е ё ж', 'з и й к л м', 'н о п р с т', 'пробел', 'у ф х ц ч', 'ш щ ъ ы ь э ю я', 'стереть', 'отправить']));
+S.push(P.list('Что дальше?', ['Сколько стоит билет?', 'А вечером?', 'Написать молча', 'Новый чат']));
+S.push(P.talk({ text: L(6) + w('Открой coding в приложении Even на телефоне и добавь ключ.'), art: P.keySign }));
+mkdirSync('test/out', { recursive: true });
+writeFileSync('test/out/ideas.png', writePng(sheet(S.map((p, i) => draw(p, { focus: i === 5 ? 4 : 0 })), 2)));

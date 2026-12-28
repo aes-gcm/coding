@@ -1,0 +1,46 @@
+// What the page of the phone may ask of the program, and what it is told. The program is src/core/app.ts.
+import type { Page } from '../glass/page.ts';
+import type { Chat, Line, Said } from '../core/chats.ts';
+import type { McpServer, Settings } from '../core/settings.ts';
+
+export interface Live {
+  phase: 'idle' | 'listening' | 'writing' | 'thinking' | 'answering';
+  /** The chat it happens in. */
+  chat: string;
+  /** What is heard so far. */
+  words: string;
+  /** "Thinking 3 s", "Searching: trains to Rome". */
+  status: string;
+  answer: Said | null;
+}
+/** Something is asked, on the glasses and here. */
+export interface Question { title: string; about?: string; options: string[] }
+
+export interface Host {
+  readonly settings: Settings;
+  change(f: (s: Settings) => void): void;
+  readonly lines: readonly Line[];
+  /** The one on the glasses. */
+  readonly chat: Chat;
+  readonly live: Live;
+  readonly question: Question | null;
+  answer(option: number): void;
+  look(id: string): Promise<Chat | null>;
+  remove(id: string): Promise<void>;
+  removeAll(): Promise<void>;
+  /** In this chat, or in a new one. */
+  ask(text: string, photos: string[], chat: string | null): void;
+  again(chat: string): void;
+  stop(): void;
+  typing(text: string): void;
+  picture(id: string): Promise<string | null>;
+  takePhoto(from: 'camera' | 'album'): Promise<string | null>;
+  /** Asks a service for its models with this key; throws with words. */
+  check(service: string, key: string): Promise<string[]>;
+  checkVoice(service: string, key: string): Promise<void>;
+  checkServer(s: McpServer): Promise<string[]>;
+  tryVoice(on: boolean): void;
+  readonly trial: { on: boolean; words: string; level: number; error: string } | null;
+  readonly screen: { page: Page | null; connected: boolean };
+  listen(f: () => void): () => void;
+}
