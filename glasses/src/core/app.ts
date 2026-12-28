@@ -26,8 +26,9 @@ export class App implements Host {
   readonly mic: Microphone;
   readonly bridge: EvenAppBridge;
   screen: { page: Page | null; connected: boolean } = { page: null, connected: false };
-  /** What is typed on the phone right now. */
+  /** What is typed on the phone right now, and how the phone sends it: into the chat it was typed in, with the photos beside it. */
   typed = '';
+  sendTyped: () => void = () => {};
   /** Photos that go with the next question. */
   photos: Picture[] = [];
   #store: Store; #hears = new Set<() => void>(); #run: AbortController | null = null; #listening: Listening | null = null; #reply: ((n: number) => void) | null = null; #since = 0; #tick = 0;
@@ -76,13 +77,15 @@ export class App implements Host {
     if (!c) return false;
     this.stop();
     this.chat = c;
-    this.photos = [];
+    this.dropPhotos();
     this.tell();
     return true;
   }
-  fresh(): void { this.stop(); if (this.chat.entries.length) this.chat = newChat(); this.photos = []; this.tell(); }
+  fresh(): void { this.stop(); this.dropPhotos(); if (this.chat.entries.length) this.chat = newChat(); this.tell(); }
+  /** Photos that were taken for a question which nobody asked. */
+  dropPhotos(): void { for (const p of this.photos) void this.chats.dropPicture(p.id); this.photos = []; }
   async remove(id: string): Promise<void> { if (id === this.chat.id) { this.stop(); this.chat = newChat(); } await this.chats.remove(id); this.tell(); }
-  async removeAll(): Promise<void> { this.stop(); this.chat = newChat(); await this.chats.removeAll(); this.tell(); }
+  async removeAll(): Promise<void> { this.stop(); this.photos = []; this.chat = newChat(); await this.chats.removeAll(); this.tell(); }
   picture(id: string): Promise<string | null> { return this.chats.picture(id); }
 
   // ---- asking -------------------------------------------------------------------------------------
@@ -105,9 +108,10 @@ export class App implements Host {
     void this.#answer();
   }
   /** The last question once more. */
-  again(chat: string): void { void this.open(chat).then((ok) => { if (!ok || this.busy) return; while (this.chat.entries.length && this.chat.entries[this.chat.entries.length - 1].who === 'model') this.chat.entries.pop(); if (this.chat.entries.length) void this.#answer(); }); }
+  again(chat: string): void { void this.open(chat).then((ok) => { if (!ok || this.busy) return; const e = this.chat.entries, before: Said[] = []; while (e.length && e[e.length - 1].who === 'model') before.unshift(e.pop() as Said); if (e.length) void this.#answer(before.filter((s) => s.text || s.pictures?.length || s.number)); }); }
 
-  async #answer(): Promise<void> {
+  /** `before`: the answer that a new one is to replace. It goes only when there is one. */
+  async #answer(before: Said[] = []): Promise<void> {
     const chat = this.chat, run = (this.#run = new AbortController()), asked = chat.entries[chat.entries.length - 1];
     chat.at = Date.now();
     this.#since = Date.now();
@@ -125,7 +129,7 @@ export class App implements Host {
     // It was stopped before it had said anything: then nothing of it stays.
     // Otherwise it stands behind its own question, even if the next one has been asked meanwhile.
     const at = chat.entries.indexOf(asked);
-    if (at >= 0 && !(said.stopped && !said.text && !said.pictures?.length && !said.number)) chat.entries.splice(at + 1, 0, said);
+    if (at >= 0 && !(said.stopped && !said.text && !said.pictures?.length && !said.number)) chat.entries.splice(at + 1, 0, ...(said.error || said.stopped ? before : []), said); else if (at >= 0) chat.entries.splice(at + 1, 0, ...before);
     chat.at = Date.now();
     if (this.#run === run) { this.#run = null; this.live = { ...IDLE }; this.question = null; }
     if (this.chats.list.some((l) => l.id === chat.id)) await this.chats.save(chat);
@@ -162,7 +166,7 @@ export class App implements Host {
     } catch { return null; }
   }
   /** Taken for the next question, from the glasses' menu. */
-  async addPhoto(from: 'camera' | 'album'): Promise<boolean> { const d = await this.takePhoto(from); if (!d) return false; const s = await smaller(d); this.photos = [await this.keep(s.data, s.w, s.h, t('picture'), 'taken')]; this.tell(); return true; }
+  async addPhoto(from: 'camera' | 'album'): Promise<boolean> { const d = await this.takePhoto(from); if (!d) return false; const s = await smaller(d); this.dropPhotos(); this.photos = [await this.keep(s.data, s.w, s.h, t('picture'), 'taken')]; this.tell(); return true; }
   async where(): Promise<{ lat: number; lon: number } | null> { try { const l = await this.bridge.getAppLocation({ accuracy: AppLocationAccuracy.Medium, timeoutMs: 9000 }); return l ? { lat: l.latitude, lon: l.longitude } : null; } catch { return null; } }
   typing(text: string): void { if (this.typed !== text) { this.typed = text; this.tell(); } }
 

@@ -14,6 +14,7 @@ import { type Hand, Hands } from './hands.ts';
 import { type Leaf, Leaves, SIDE_SIZE } from './leaves.ts';
 import { type Menu, type Page, type Talk, LEFT, LINES, NARROW, WIDE, beside, keySign, keys, list, numberSign, sign, talk, whole } from './page.ts';
 import type { Face } from './pixels.ts';
+import { needsDrawing } from './plain.ts';
 import { clean, fit, fitBytes, wrap } from './type.ts';
 
 interface Item { name: string; run: () => void }
@@ -26,6 +27,8 @@ type View =
   | { kind: 'say'; text: string; back: View; retry?: () => void };
 
 const DOWN = '\n'.repeat(6);
+/** Has the font of the glasses enough of it? Arabic, Hebrew, Hindi or Thai would be an empty row. */
+const readable = (s: string): boolean => !needsDrawing(s) && !!clean(s).trim();
 const lines = (s: string, w = WIDE, most = LINES): string => wrap(clean(s), w).slice(0, most).join('\n');
 
 export class Glasses {
@@ -53,18 +56,28 @@ export class Glasses {
     this.#hands.take(e);
   }
 
+  /** Every change of the view goes through here. Whoever leaves "listening" in any way leaves the microphone off. */
+  #set(v: View): void {
+    const old = this.#view;
+    if (v.kind !== 'listen' && ((old.kind === 'listen' && !old.writing) || this.#early)) { this.#early = false; this.#hands.letGo(); this.#app.quiet(); }
+    this.#view = v;
+  }
+  /** The glasses are gone. What was being said is not finished; what is being written down is. */
+  lost(): void { this.#hands.letGo(); const v = this.#view; if (v.kind === 'listen' && !v.writing) this.#go(v.back); else if (!(v.kind === 'listen')) { this.#early = false; this.#app.quiet(); } }
+
   #hand(h: Hand): void {
     const v = this.#view, app = this.#app;
     if (h.kind === 'gone') { this.left = true; void app.leave(); clearInterval(this.#timer); return; }
     if (h.kind === 'over') { if (!h.on) this.draw(); return; }
     if (h.kind === 'menu') { this.#menu()[h.id - 1]?.run(); return; }
+    if (h.kind === 'row' && !this.#eyes.isRow(h.index, h.name)) return;
     if (app.question) { if (h.kind === 'row') app.answer(h.index); else if (h.kind === 'double') app.answer(-1); return; }
     if (!app.ready) { if (h.kind === 'double') this.#leave(); return; }
     switch (h.kind) {
       case 'hold': if (v.kind === 'listen') this.#send(); else this.#speak(false); return;
       case 'release': if (v.kind === 'listen' && !v.writing && app.listening && !app.listening.tap) this.#send(); return;
       case 'down': if (this.#tapSpeaks()) this.#begin(true, false); return;
-      case 'undo': if (this.#early) { this.#early = false; app.quiet(); } else if (v.kind === 'listen' && app.listening?.tap && !v.writing) { app.quiet(); this.#go(v.back); } return;
+      case 'undo': if (this.#early) { this.#early = false; app.quiet(); } else if (v.kind === 'listen' && !v.writing && app.listening?.tap && performance.now() - this.#tapped < 1700) this.#go(v.back); return;
       case 'tap': return this.#tap();
       case 'double': return this.#back();
       case 'next': case 'previous': return this.#turn(h.kind === 'next' ? 1 : -1);
@@ -79,20 +92,26 @@ export class Glasses {
   #tap(): void {
     const v = this.#view, app = this.#app;
     if (v.kind === 'listen') { if (!v.writing) this.#send(); return; }
+    if (app.typed) { app.sendTyped(); return; }
     if (app.busy) { app.stop(); return; }
-    if (app.typed) { app.say(app.typed); return; }
     if (v.kind === 'say' && v.retry) { v.retry(); return; }
     if (v.kind === 'chat' && this.#failed()) { app.again(app.chat.id); return; }
+    this.#tapped = performance.now();
     this.#speak(true);
   }
+  /** When a tap began the listening: only then can the same tap be taken back. */
+  #tapped = -1e9;
 
   #back(): void {
     const v = this.#view, app = this.#app;
     switch (v.kind) {
       case 'home': return this.#leave();
-      case 'listen': app.quiet(); return this.#go(v.back);
+      case 'listen': this.#hands.letGo(); app.quiet(); return this.#go(v.back);
       case 'chat': app.fresh(); return this.#go({ kind: 'home' });
-      default: return this.#go(v.back);
+      default:
+        // The photo was for a question that nobody asks now.
+        if (v.back.kind !== 'list') app.dropPhotos();
+        return this.#go(v.back);
     }
   }
   /** The question of the system whether to leave. Everything goes on until it is answered with yes. */
@@ -166,13 +185,13 @@ export class Glasses {
   /** After the last page: what one could ask now, without a word. */
   #next(): void {
     const e = this.#app.chat.entries, last = e[e.length - 1], ideas = last?.who === 'model' ? (last.ideas ?? []) : [];
-    this.#list('next', t('nextTitle'), [...ideas.map((x) => ({ name: x, run: () => this.#ask(x) })), { name: t('byVoice'), run: () => this.#speak(true) }, { name: t('writeSilently'), run: () => this.#silent() }, { name: t('newChat'), run: () => { this.#app.fresh(); this.#go({ kind: 'home' }); } }, { name: t('menu'), run: () => this.#open(t('menu')) }]);
+    this.#list('next', t('nextTitle'), [...ideas.filter((x) => readable(x)).map((x) => ({ name: x, run: () => this.#ask(x) })), { name: t('byVoice'), run: () => this.#speak(true) }, { name: t('writeSilently'), run: () => this.#silent() }, { name: t('newChat'), run: () => { this.#app.fresh(); this.#go({ kind: 'home' }); } }, { name: t('menu'), run: () => this.#open(t('menu')) }]);
   }
   #ask(text: string, o: { hint?: string } = {}): void { this.#go({ kind: 'chat', at: null }); this.#app.say(text, o); }
   #chats(from: number): void {
     const l = this.#app.lines, n = 18;
     if (!l.length) { this.#go({ kind: 'say', text: t('noChats'), back: this.#behind() }); return; }
-    this.#list(`chats-${from}`, t('chats'), [...l.slice(from, from + n).map((c) => ({ name: c.title || t('newChat'), run: () => void this.#app.open(c.id).then((ok) => { if (ok) this.#go({ kind: 'chat', at: null }); }) })), ...(l.length > from + n ? [{ name: t('older'), run: () => this.#chats(from + n) }] : [])]);
+    this.#list(`chats-${from}`, t('chats'), [...l.slice(from, from + n).map((c) => ({ name: readable(c.title) ? c.title : c.title ? new Date(c.at).toLocaleString(language(), { day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' }) : t('newChat'), run: () => void this.#app.open(c.id).then((ok) => { if (ok) this.#go({ kind: 'chat', at: null }); }) })), ...(l.length > from + n ? [{ name: t('older'), run: () => this.#chats(from + n) }] : [])]);
   }
   #silent(): void {
     this.#list('silent', t('writeSilently'), [{ name: t('onGlasses'), run: () => void this.#keyboard(language()) }, { name: t('onPhone'), run: () => this.#go({ kind: 'say', text: t('typeOnPhone'), back: this.#behind() }) }, ...this.#app.settings.phrases.slice(0, 17).map((p) => ({ name: p, run: () => this.#ask(p) }))]);
@@ -183,7 +202,7 @@ export class Glasses {
       ...(shown.length ? [{ name: t('lastPicture'), run: () => { const all = this.#all(), at = all.findLastIndex((l) => l.kind === 'picture'); if (at >= 0) this.#go({ kind: 'chat', at }); } }] : [])]);
   }
   /** A photo is there: what about it? */
-  #photo(): void { this.#view = { kind: this.#app.chat.entries.length ? 'chat' : 'home', at: null } as View; this.#list('photo', t('picture'), [{ name: t('whatIsThis'), run: () => this.#ask(t('whatIsThis')) }, { name: t('byVoice'), run: () => this.#speak(true) }, { name: t('writeSilently'), run: () => this.#silent() }]); }
+  #photo(): void { this.#set({ kind: this.#app.chat.entries.length ? 'chat' : 'home', at: null } as View); this.#list('photo', t('picture'), [{ name: t('whatIsThis'), run: () => this.#ask(t('whatIsThis')) }, { name: t('byVoice'), run: () => this.#speak(true) }, { name: t('writeSilently'), run: () => this.#silent() }]); }
   #models(): void {
     const s = this.#app.settings, c = s.chosen, all: { service: string; model: string }[] = [];
     if (c) all.push(c);
@@ -199,27 +218,26 @@ export class Glasses {
   #key(v: View & { kind: 'keys' }, index: number): void {
     const r = v.board.rows()[index];
     if (!r) return;
-    if (r.kind === 'english') { void this.#keyboard(this.#english ? language() : 'en', v.back); this.#english = !this.#english; return; }
+    if (r.kind === 'english') { void dictionary(v.board.language === 'en' ? language() : 'en').then((d) => { v.board.use(d); this.#boards++; this.draw(); }); return; }
     if (r.kind === 'send') { const d = v.board.done(); if (d.text) this.#ask(d.text, { hint: d.hint }); return; }
     if (v.board.tap(r)) this.#boards++;
     this.draw();
   }
-  #english = false;
-  #rowName(r: Row): string {
+  #rowName(r: Row, b: Board): string {
     switch (r.kind) {
       case 'letters': return [...r.letters].join(' '); case 'sign': return r.sign; case 'other': return t('otherWord'); case 'finish': return t('finishWord'); case 'space': return t('space'); case 'erase': return t('erase'); case 'send': return t('send');
-      case 'digits': return t('digits'); case 'spell': return t('spell'); case 'words': return t('letters'); case 'english': return this.#english ? (LANGUAGES.find((l) => l.id === language())?.name ?? '') : 'English';
+      case 'digits': return t('digits'); case 'spell': return t('spell'); case 'words': return t('letters'); case 'english': return b.language === 'en' && language() !== 'en' ? (LANGUAGES.find((l) => l.id === language())?.name ?? '') : 'English';
     }
   }
 
   // ---- drawing ------------------------------------------------------------------------------------
 
-  #go(v: View): void { this.#view = v; if (v.kind !== 'listen') this.#early = false; this.draw(); }
+  #go(v: View): void { this.#set(v); this.draw(); }
 
   /** What the phone or an answer has changed. */
   #follow(): void {
     const app = this.#app, w = this.#was, v = this.#view;
-    if (app.chat.id !== w.chat || (app.busy && !w.busy)) { if (v.kind !== 'keys' && v.kind !== 'listen' || app.busy) this.#view = app.chat.entries.length ? { kind: 'chat', at: null } : v.kind === 'chat' ? { kind: 'home' } : v; }
+    if (app.chat.id !== w.chat || (app.busy && !w.busy)) { if (v.kind !== 'keys' && v.kind !== 'listen' || app.busy) this.#set(app.chat.entries.length ? { kind: 'chat', at: null } : v.kind === 'chat' ? { kind: 'home' } : v); }
     // The answer has begun: from the question to its first page. Whoever turns meanwhile is left where they are.
     this.#was = { busy: app.busy, chat: app.chat.id, entries: app.chat.entries.length, typed: app.typed };
   }
@@ -230,11 +248,11 @@ export class Glasses {
 
   #page(): Page {
     const app = this.#app, v = this.#view, menu = this.#system(), live = app.live;
-    if (app.question) { const q = app.question; if (this.#asked !== q) { this.#asked = q; this.#boards++; } const head = wrap(clean(q.title), WIDE).slice(0, 3), about = q.about ? wrap(clean(q.about), WIDE).slice(0, Math.max(0, 5 - Math.min(5, q.options.length)) + 1).map((l) => fit(l, WIDE)) : []; return list([...head, ...about].join('\n'), q.options.map(clean), { bright: 4, lines: 5, menu }); }
+    if (app.question) { const q = app.question; if (this.#asked !== q) { this.#asked = q; this.#boards++; } const head = wrap(clean(q.title), WIDE).slice(0, 3), about = q.about ? wrap(clean(q.about), WIDE).slice(0, Math.max(0, 5 - Math.min(5, q.options.length)) + 1).map((l) => fit(l, WIDE)) : []; return list([...(readable(q.title) ? head : [t('lookAtPhone')]), ...about].join('\n'), q.options.map((o, i) => (readable(o) ? clean(o) : String(i + 1))), { bright: 4, lines: 5, menu }); }
     if (!app.ready) return talk({ text: DOWN + lines(t('setUpOnPhone')), art: keySign, menu });
     if (app.typed && v.kind !== 'listen') { const l = wrap(clean(`${app.typed}▁`), WIDE); return talk({ text: l.slice(-LINES).join('\n'), bar: { kind: 'face', face: 'ready' }, right: t('tapToSend'), menu }); }
     switch (v.kind) {
-      case 'home': return talk({ text: DOWN + lines(t('holdAndSpeak'), WIDE, 2), status: app.lines[0] ? `↓ ${clean(app.lines[0].title)}` : '', art: sign('cursor'), menu });
+      case 'home': return talk({ text: DOWN + lines(t('holdAndSpeak'), WIDE, 2), status: app.lines[0] ? `↓ ${readable(app.lines[0].title) ? clean(app.lines[0].title) : t('chats')}` : '', art: sign('cursor'), menu });
       case 'listen': {
         const l = app.listening, words = clean(app.live.phase === 'listening' || app.live.phase === 'writing' ? app.live.words : (l?.words ?? '')), text = wrap(words, WIDE).slice(-LINES).join('\n');
         if (v.writing || !l) return talk({ text: text || '', bright: 1, bar: { kind: 'face', face: this.#think() }, status: t('writingDown'), menu });
@@ -245,7 +263,7 @@ export class Glasses {
       case 'list': return list(clean(v.title), v.items.map((i) => clean(i.name)), { menu });
       case 'keys': {
         const n = v.board.now(), sep = n.text && n.open ? ' ' : '', text = wrap(clean(`${n.text}${sep}${n.open}▁`), NARROW).slice(-5), more = [n.other ? t('or', { what: n.other }) : '', n.longer && n.longer !== n.other ? `→ ${n.longer}` : ''].filter(Boolean).map((s) => fit(clean(s), NARROW));
-        return keys([...text, ...(more.length ? ['', ...more] : [])].join('\n'), v.board.rows().map((r) => this.#rowName(r)), menu);
+        return keys([...text, ...(more.length ? ['', ...more] : [])].join('\n'), v.board.rows().map((r) => this.#rowName(r, v.board)), menu);
       }
       case 'chat': break;
     }

@@ -54,6 +54,9 @@ export class Board {
   mode: Mode = 'words';
   #d: Dictionary; #written: Written[] = []; #key = ''; #pick = 0; #spelled = ''; #open = '';
   constructor(d: Dictionary) { this.#d = d; }
+  get language(): string { return this.#d.language; }
+  /** Goes on in another language: what is written stays. */
+  use(d: Dictionary): void { this.#settle(); this.#d = d; this.mode = 'words'; }
   /** Chinese and Japanese have no spaces between words. */
   get #joined(): boolean { return this.#d.language === 'zh' || this.#d.language === 'ja'; }
 

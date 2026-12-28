@@ -33,6 +33,8 @@ export interface Host {
   again(chat: string): void;
   stop(): void;
   typing(text: string): void;
+  /** Set by the page: sends what is typed, as its button does. */
+  sendTyped: () => void;
   picture(id: string): Promise<string | null>;
   takePhoto(from: 'camera' | 'album'): Promise<string | null>;
   /** Asks a service for its models with this key; throws with words. */

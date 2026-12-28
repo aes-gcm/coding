@@ -200,7 +200,7 @@ export function scribe(s: Settings, onText: (words: string) => void): Scribe {
   const whole = async (all: Uint8Array) => tidy(await WHOLE[v.id](all, { ...h, signal: new AbortController().signal }));
   if (!live) return { name: v.name, live: false, begin() {}, take() {}, finish: async (all) => tidy(await WHOLE[v.id](all, h)), whole, cancel: () => stop.abort() };
 
-  let ws: WebSocket | null = null, open = false, broken = false, ending = false, done = false, sure = '', now = '', held: Uint8Array[] = [], size = 0;
+  let dropped = false, ws: WebSocket | null = null, open = false, broken = false, ending = false, done = false, sure = '', now = '', held: Uint8Array[] = [], size = 0;
   let wake: () => void = () => {};
   const text = () => tidy(sure && now ? sure + live.glue + now : sure + now);
   const flush = (all = false) => {
@@ -235,13 +235,18 @@ export function scribe(s: Settings, onText: (words: string) => void): Scribe {
     s.onerror = () => { broken = true; wake(); };
   }, () => { broken = true; wake(); }); };
 
+  const close = () => {
+    stop.abort();
+    try { if (live.bye && ws?.readyState === 1 && !ending) ws.send(live.bye); ws?.close(); } catch { /* it is gone already */ }
+  };
+
   return {
     name: v.name, live: true, whole, begin,
     take(pcm) { held.push(pcm); size += pcm.length; if (!broken) flush(); else [held, size] = [[], 0]; },
     async finish(all) {
       ending = true;
       begin();
-      const until = (f: () => boolean, ms: number) => new Promise<void>((ok) => { const timer = setTimeout(ok, ms); wake = () => { if (f()) { clearTimeout(timer); ok(); } }; wake(); });
+      const until = (f: () => boolean, ms: number) => new Promise<void>((ok) => { const timer = setTimeout(ok, ms); wake = () => { if (dropped || f()) { clearTimeout(timer); ok(); } }; wake(); });
       // A connection that is still being made gets a moment.
       await until(() => open || broken, 2500);
       if (open && !broken) {
@@ -249,15 +254,13 @@ export function scribe(s: Settings, onText: (words: string) => void): Scribe {
         try { for (const m of live.end()) ws!.send(m as string); } catch { broken = true; }
         await until(() => done || broken, 4500);
       }
+      if (dropped) return '';
       const said = text(), good = done || (!broken && !!said && !now);
-      this.cancel();
+      close();
       if (good) return said;
       try { return await whole(all); } catch (e) { if (said && !(e instanceof Failure && e.kind === 'key')) return said; throw e; }
     },
-    cancel() {
-      stop.abort();
-      try { if (live.bye && ws?.readyState === 1 && !ending) ws.send(live.bye); ws?.close(); } catch { /* it is gone already */ }
-    },
+    cancel() { dropped = true; close(); wake(); },
   };
 }
 

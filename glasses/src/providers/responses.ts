@@ -1,6 +1,6 @@
 // OpenAI's Responses; xAI speaks the same.
 import type { Json, Piece, Talker, Wanted } from './ask.ts';
-import { label } from './ask.ts';
+import { labels } from './ask.ts';
 import { Failure, reason } from '../core/http.ts';
 import { t } from '../words/index.ts';
 
@@ -22,7 +22,8 @@ export const responses: Talker = {
     else if (w.think === 1) body.reasoning = { effort: q.effort === 'off' ? 'low' : q.effort };
     const tools: Json[] = w.tools ? q.tools.map((o) => ({ type: 'function', name: o.name, description: o.about, parameters: o.input, strict: false })) : [];
     if (w.search) tools.push({ type: 'web_search' });
-    if (w.tools) q.servers.forEach((s, i) => tools.push({ type: 'mcp', server_label: label(s, i), server_url: s.address, ...(s.key ? { authorization: s.key } : {}), ...(xai ? {} : { require_approval: q.careful ? { never: { read_only: true } } : 'never' }) }));
+    const names = labels(q.servers);
+    if (w.tools) q.servers.forEach((s, i) => tools.push({ type: 'mcp', server_label: names[i], server_url: s.address, ...(s.key ? { authorization: s.key } : {}), ...(xai ? {} : { require_approval: q.careful ? { never: { read_only: true } } : 'never' }) }));
     if (tools.length) body.tools = tools;
     return { path: '/responses', headers: { authorization: `Bearer ${q.key}` }, body };
   },

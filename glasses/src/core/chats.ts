@@ -46,7 +46,7 @@ export class Chats {
   constructor(store: Store) { this.#store = store; }
 
   async load(): Promise<void> {
-    const l = await this.#store.read<Line[]>('chats');
+    const l = (await this.#store.read<Line[]>('chats')) ?? (await this.#store.read<Line[]>('chats.copy'));
     this.list = (Array.isArray(l) ? l : []).filter((x) => x && typeof x.id === 'string').map((x) => ({ id: x.id, title: String(x.title ?? ''), at: Number(x.at) || 0 })).sort((a, b) => b.at - a.at);
     const p = await this.#store.read<Kept[]>('pictures');
     this.#pictures = Array.isArray(p) ? p.filter((x) => x && typeof x.id === 'string') : [];
@@ -60,17 +60,20 @@ export class Chats {
     c.title ||= titleOf(c);
     this.list = [{ id: c.id, title: c.title, at: c.at }, ...this.list.filter((x) => x.id !== c.id)].sort((a, b) => b.at - a.at);
     await this.#store.write(`chat.${c.id}`, c);
-    await this.#store.write('chats', this.list);
+    await this.#saveList();
   }
   async remove(id: string): Promise<void> {
     this.list = this.list.filter((x) => x.id !== id);
-    await this.#store.write('chats', this.list);
+    await this.#saveList();
     await this.#store.remove(`chat.${id}`);
     for (const p of this.#pictures.filter((x) => x.chat === id)) await this.#store.remove(`picture.${p.id}`);
     this.#pictures = this.#pictures.filter((x) => x.chat !== id);
     await this.#store.write('pictures', this.#pictures);
   }
-  async removeAll(): Promise<void> { for (const c of [...this.list]) await this.remove(c.id); }
+  async removeAll(): Promise<void> { for (const c of [...this.list]) await this.remove(c.id); for (const p of [...this.#pictures]) await this.dropPicture(p.id); }
+  /** Two copies: without the list nobody finds the chats again. */
+  async #saveList(): Promise<void> { await this.#store.write('chats', this.list); await this.#store.write('chats.copy', this.list); }
+  async dropPicture(id: string): Promise<void> { this.#seen.delete(id); this.#pictures = this.#pictures.filter((x) => x.id !== id); await this.#store.remove(`picture.${id}`); await this.#store.write('pictures', this.#pictures); }
 
   /** `data` as "data:image/…;base64,…". */
   async keepPicture(chat: string, id: string, data: string): Promise<void> {

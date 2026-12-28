@@ -24,6 +24,8 @@ export class Microphone {
   again(): Promise<void> { this.#is = null; return this.#settle(); }
   #settle(): Promise<void> {
     return (this.#busy ??= (async () => {
+      // Without this a run that has nothing to do would end before it is noted, and be noted for ever.
+      await Promise.resolve();
       try {
         for (let i = 0; this.#want !== this.#is && i < 6; i++) {
           const w = this.#want;

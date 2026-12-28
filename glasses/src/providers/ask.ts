@@ -43,7 +43,7 @@ const TALKERS: Record<Known['format'], Talker> = { anthropic, chat, gemini, resp
 
 /** What worked, for as long as the page is open. */
 const worked = new Map<string, Way>();
-const wayKey = (q: Question): string => `${q.service.id} ${q.model} ${q.effort} ${q.search} ${q.tools.length > 0} ${q.servers.length > 0}`;
+const wayKey = (q: Question): string => `${q.service.id} ${q.model} ${q.effort} ${q.search} ${q.tools.map((o) => o.name)} ${q.servers.map((s) => s.address)}`;
 
 export async function* ask(q: Question): AsyncGenerator<Piece> {
   const talker = TALKERS[q.service.format], n = talker.ways(q), key = wayKey(q);
@@ -108,4 +108,9 @@ export type { Trouble };
 export const parse = (s: string): Json => { try { const j = JSON.parse(s || '{}'); return j && typeof j === 'object' && !Array.isArray(j) ? j : {}; } catch { return {}; } };
 /** "data:image/jpeg;base64,…" in its two parts. */
 export const photo = (url: string): { type: string; data: string } => { const m = /^data:([^;,]+)[^,]*,(.*)$/s.exec(url); return { type: m?.[1] ?? 'image/jpeg', data: m?.[2] ?? '' }; };
-export const label = (s: McpServer, i: number): string => (s.name || 'server').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || `server-${i + 1}`;
+/** Names that services take, and no two the same. */
+export function labels(l: readonly McpServer[]): string[] {
+  const out: string[] = [];
+  l.forEach((s, i) => { const n = s.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'server'; out.push(out.includes(n) ? `${n}-${i + 1}` : n); });
+  return out;
+}

@@ -67,12 +67,12 @@ const TOOLS = {
     r.doing(t('weather'));
     if (text(i.town)) return weather(text(i.town), Number(i.days), r.signal);
     if (r.settings.tools.off.includes('place')) return { text: 'Where the user is may not be asked: it is turned off in the settings under Tools. Ask for the town.', failed: true };
-    const w = await r.where();
+    const w = await orStop(r.where(), r.signal);
     return w ? weather(w, Number(i.days), r.signal) : { text: t('noPlace'), failed: true };
   }),
   place: tool('where_am_i', 'Where the user is right now, and what is known to be near.', {}, [], async (_, r) => {
     r.doing(t('place'));
-    const w = await r.where();
+    const w = await orStop(r.where(), r.signal);
     if (!w) return { text: t('noPlace'), failed: true };
     return `Latitude ${w.lat.toFixed(5)}, longitude ${w.lon.toFixed(5)}. Near it: ${(await near(w.lat, w.lon, language(), r.signal).catch(() => [])).join('; ') || 'nothing in Wikipedia'}`;
   }),
@@ -114,7 +114,7 @@ export async function kitbag(s: Settings, signal: AbortSignal): Promise<Kitbag> 
   if (on('memory')) { all.push(TOOLS.remember); if (s.memory.length) all.push(TOOLS.forget); }
   if (who && who !== 'model') all.push(TOOLS.search, TOOLS.read);
   const by = new Map<string, Doing>(all.map((x) => [x.offer.name, x.run])), offers = all.map((x) => x.offer);
-  await Promise.all(s.servers.filter((x) => x.on && x.via === 'page').map(async (x) => {
+  await orStop(Promise.all(s.servers.filter((x) => x.on && x.via === 'page').map(async (x) => {
     // A server that does not answer is left out, and holds nothing up.
     const m = server(x), ready = READY.find((y) => y.id === x.id), list = await Promise.race([m.list(signal), new Promise<McpTool[]>((ok) => setTimeout(() => ok([]), 6000))]).catch(() => [] as McpTool[]);
     for (const f of list.slice(0, 24)) {
@@ -134,7 +134,7 @@ export async function kitbag(s: Settings, signal: AbortSignal): Promise<Kitbag> 
         return { text: a.text.slice(0, 12_000) || (a.pictures.length ? 'The user sees the picture.' : 'Done.'), failed: a.failed };
       });
     }
-  }));
+  })), signal);
   const service = s.chosen?.service;
   return {
     offers, search: who === 'model', far: service === 'anthropic' || service === 'openai' || service === 'xai' ? s.servers.filter((x) => x.on && x.via === 'model' && /^https:\/\/[^\s/]+\.[^\s]+$/.test(x.address)) : [],
@@ -147,6 +147,8 @@ export async function kitbag(s: Settings, signal: AbortSignal): Promise<Kitbag> 
   };
 }
 const allowed = new Set<string>();
+/** Whoever stops does not wait for something that hangs. */
+const orStop = <T>(p: Promise<T>, signal: AbortSignal): Promise<T> => new Promise((ok, no) => { const stop = () => no(new DOMException('stopped', 'AbortError')); if (signal.aborted) { stop(); return; } signal.addEventListener('abort', stop, { once: true }); p.then(ok, no); });
 /** What a tool is given, for people. */
 export const brief = (i: Json): string => Object.entries(i).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join('\n').slice(0, 300);
 export const speaks = (): string => languageName(language());

@@ -30,8 +30,8 @@ Each of these services has its own privacy policy, and your agreement with it ap
 ## Permissions
 
 - **Network:** to reach the services above. The app can reach no others.
-- **Microphone of the glasses, or of the phone if you choose it:** only while you hold and speak, or from a tap until you stop speaking.
-  The recording is not kept.
+- **Microphone of the glasses, or of the phone if you choose it:** only while you hold and speak, from a tap until you stop speaking, or
+  while you try your voice in the settings. The recording is not kept.
 - **Camera and album:** only when you take or pick a photo for a question. The photo is kept in that chat, on your phone.
 - **Location:** off until you turn it on. It is asked for only when a question needs it, and is not kept.
 - **Motion of the glasses:** only if you turn on "Turn pages by tilting the head". It never leaves the phone.

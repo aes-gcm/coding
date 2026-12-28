@@ -11,7 +11,7 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 export const LONG = Array.from({ length: 60 }, (_, i) => `Sentence number ${i + 1} says something that is worth reading and goes on for a while.`).join(' ');
 
 /** What the model does. `got`: what the tools have answered in this go. */
-function plan(q, got, tools, answers) {
+function plan(q, got, tools, answers, bomb) {
   // What the pictures for the store say.
   const mine = Object.entries(answers ?? {}).find(([k]) => q.startsWith(k))?.[1];
   if (mine) return mine.some((x) => x.call) ? [mine[got.length ? 1 : 0]] : mine;
@@ -20,6 +20,7 @@ function plan(q, got, tools, answers) {
     if (/twice/.test(w) && got.length < 2) return [{ text: 'First one. ' }, call('wikipedia', { query: 'second' })];
     return [{ text: /choose/.test(w) ? `You took it: ${got[0]}` : /draw|photo|paint|picture/.test(w) ? 'There it is, as you wanted. It shows what you asked for.' : /number/.test(w) ? 'That is all.' : `The tool said: ${got[got.length - 1].slice(0, 200)}` }, { text: '\n[[What else?|Tell me more|Why?]]' }];
   }
+  if (/bomb/.test(w) && has('draw')) return [call('draw', { svg: bomb, about: 'A bomb' })];
   if (/draw/.test(w) && has('draw')) return [call('draw', { svg: '<svg viewBox="0 0 576 288" onload="alert(1)"><script>window.hacked=1</script><image href="https://evil.example/x.png"/><circle cx="288" cy="144" r="90" fill="none" stroke="#fff" stroke-width="6"/><text x="288" y="155" fill="#fff" font-size="34" text-anchor="middle">Mars & Co</text></svg>', about: 'A circle' })];
   if (/photo/.test(w) && has('show_photo')) return [call('show_photo', { query: 'Red panda', about: 'A red panda' })];
   if (/paint/.test(w) && has('make_picture')) return [call('make_picture', { prompt: 'a lighthouse', about: 'A lighthouse' })];
@@ -73,6 +74,7 @@ export async function services({ dist, heard = 'What is the weather in Rome' }) 
     if (!m) { const f = join(dist, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname)); if (!existsSync(f)) return say(404, 'no', 'text/plain'); return say(200, readFileSync(f), TYPES[extname(f)] ?? 'application/octet-stream'); }
     const [, host, path] = m, key = (q.headers.authorization ?? q.headers['x-api-key'] ?? q.headers['x-goog-api-key'] ?? q.headers['xi-api-key'] ?? '').replace(/^(Bearer|Token|Key) /, '');
     const j = /json/.test(q.headers['content-type'] ?? '') && raw.length ? JSON.parse(raw) : null;
+    if (S.hang === host) return;
     const no = S.refuse.get(host);
     if (no) { if (no.redirect) { r.writeHead(302, { ...head, location: 'https://geo.example/' }); return r.end(); } if (!no.if || no.if(path, j)) return say(no.code, no.body ?? { error: { message: 'no' } }); }
     if (key === 'bad-key-000') return say(401, { error: { message: 'Incorrect API key provided' } });
@@ -94,7 +96,7 @@ export async function services({ dist, heard = 'What is the weather in Rome' }) 
       if (/noeffort/.test(w) && (j.reasoning?.effort || j.reasoning_effort || j.output_config || j.generationConfig)) return say(400, { error: { message: 'Unsupported parameter: reasoning effort' } });
       r.writeHead(200, { ...head, 'content-type': 'text/event-stream' });
       let n = 0;
-      for (const e of WAYS[way].write(plan(a.q, a.got, a.tools, S.answers))) {
+      for (const e of WAYS[way].write(plan(a.q, a.got, a.tools, S.answers, S.bomb))) {
         if (e.pause) { await wait(e.pause); continue; }
         if (/break/.test(w) && ++n > 6) { r.destroy(); return; }
         if (r.destroyed) return;

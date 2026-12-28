@@ -25,7 +25,7 @@ export async function stand() {
   const s = await services({ dist: at('../dist') }), b = await browser(), host = readFileSync(at('host.js'), 'utf8');
   let count = 0;
   /** `kept`: what lies in the phone already. The same `name` finds what an earlier page has left. */
-  async function open({ name = `p${++count}`, kept, slow = 0.15, lang = 'en-US', dark = false, ready = true, scale = 1 } = {}) {
+  async function open({ name = `p${++count}`, kept, slow = Number(process.env.SLOW ?? 0.15), lang = 'en-US', dark = false, ready = true, scale = 1 } = {}) {
     const url = `http://127.0.0.1:${s.port}/?${new URLSearchParams({ t: name, slow, port: s.port, allow: JSON.stringify(allow) })}`;
     const p = await b.page(null, { width: 390, height: 780, scale, dark, locale: lang, before: `${kept ? `for (const [k, v] of Object.entries(${JSON.stringify(kept)})) if (localStorage.getItem('${name}/coding.' + k) === null) localStorage.setItem('${name}/coding.' + k, typeof v === 'string' ? v : JSON.stringify(v));` : ''}${host}` });
     await p.go(url);

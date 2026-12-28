@@ -1,11 +1,13 @@
 // A drawing by a model: SVG, taken as data from a stranger. Only shapes, text and paint are let through; nothing that runs, and
 // nothing that loads. It is then shown as a picture and never becomes a part of the page.
 
-const SHAPES = new Set(['svg', 'g', 'defs', 'path', 'line', 'polyline', 'polygon', 'rect', 'circle', 'ellipse', 'text', 'tspan', 'textPath', 'linearGradient', 'radialGradient', 'stop', 'clipPath', 'mask', 'pattern', 'marker', 'symbol', 'use', 'title', 'desc']);
+const SHAPES = new Set(['svg', 'g', 'defs', 'path', 'line', 'polyline', 'polygon', 'rect', 'circle', 'ellipse', 'text', 'tspan', 'textPath', 'linearGradient', 'radialGradient', 'stop', 'clipPath', 'mask', 'marker', 'title', 'desc']);
+/** What repeats other parts, used inside of itself, makes a billion shapes of a hundred: no <use>, no <pattern>, and none in another. */
+const AGAIN = 'marker, clipPath, mask', REPEATS = new Set(['marker-start', 'marker-mid', 'marker-end', 'clip-path', 'mask']);
 const NAMES = new Set(('id class x y x1 y1 x2 y2 cx cy r rx ry fx fy d points width height viewBox preserveAspectRatio transform fill fill-opacity fill-rule stroke stroke-width stroke-linecap stroke-linejoin stroke-dasharray stroke-dashoffset stroke-opacity stroke-miterlimit opacity color ' +
   'font-family font-size font-weight font-style text-anchor dominant-baseline alignment-baseline baseline-shift letter-spacing word-spacing dx dy rotate textLength lengthAdjust startOffset offset stop-color stop-opacity gradientUnits gradientTransform spreadMethod clip-path clip-rule clipPathUnits mask maskUnits maskContentUnits ' +
-  'patternUnits patternContentUnits patternTransform marker-start marker-mid marker-end markerWidth markerHeight markerUnits refX refY orient vector-effect paint-order style href display visibility').split(' '));
-const STYLE = /^(fill|stroke|opacity|color|font|text|stop|dominant|letter|word|paint|clip-rule|visibility|display)/;
+  'marker-start marker-mid marker-end markerWidth markerHeight markerUnits refX refY orient vector-effect paint-order style href display visibility').split(' '));
+const STYLE = /^(fill|stroke|opacity|color|font|text-|stop|dominant|letter|word|paint|clip-rule|visibility|display)/;
 
 const badValue = (v: string): boolean => /url\(\s*['"]?(?!['"]?#)|javascript:|data:|https?:|\/\/|@import|expression\(|\\/i.test(v);
 
@@ -23,7 +25,7 @@ export function cleanSvg(source: string): string | null {
       if (a.name === 'xmlns' || a.name === 'xmlns:xlink') continue;
       const name = a.localName;
       if (name === 'href') { if (!/^#[\w-]+$/.test(a.value)) e.removeAttributeNode(a); }
-      else if (!NAMES.has(name) || badValue(a.value)) e.removeAttributeNode(a);
+      else if (!NAMES.has(name) || badValue(a.value) || (REPEATS.has(name) && e.closest(AGAIN))) e.removeAttributeNode(a);
       else if (name === 'style') e.setAttribute('style', a.value.split(';').filter((s) => STYLE.test(s.trim())).join(';'));
     }
   };

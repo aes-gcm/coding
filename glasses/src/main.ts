@@ -24,7 +24,7 @@ async function begin(): Promise<void> {
   bridge.onLaunchSource(() => { if (glasses.left) location.reload(); });
   glasses.draw();
 
-  const see = (connected: boolean) => { const was = app.screen.connected; app.screen.connected = connected; if (connected && !was) eyes.forget(); if (!connected && was) app.quiet(); app.tell(); };
+  const see = (connected: boolean) => { const was = app.screen.connected; app.screen.connected = connected; if (connected && !was) eyes.forget(); if (!connected && was) glasses.lost(); app.tell(); };
   void bridge.getDeviceInfo().then((d) => see(!!d && (d.status?.isConnected() ?? true)), () => {});
   bridge.onDeviceStatusChanged((s) => { if (!s.isNone() && !s.isConnecting()) see(s.isConnected()); });
   // Back from another program, or the phone was locked: what is on the glasses is brought up to date.

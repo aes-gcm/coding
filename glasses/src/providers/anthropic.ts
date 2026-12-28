@@ -1,6 +1,6 @@
 // Anthropic's Messages, straight from a page (docs of December 2026).
 import type { Json, Piece, Question, Talker, Wanted } from './ask.ts';
-import { label, parse, photo } from './ask.ts';
+import { labels, parse, photo } from './ask.ts';
 import { Failure, reason } from '../core/http.ts';
 import { t } from '../words/index.ts';
 
@@ -8,7 +8,7 @@ const BUDGET = { off: 0, low: 2000, medium: 8000, high: 20000 };
 
 export const anthropic: Talker = {
   // The newest models think as much as they find right and take an effort; older ones take a number of tokens; the oldest nothing.
-  ways: (q) => (q.effort === 'off' ? 3 : 3),
+  ways: () => 3,
   request(q, w) {
     const messages: Json[] = [];
     for (const x of q.turns) {
@@ -22,13 +22,14 @@ export const anthropic: Talker = {
     const body: Json = { model: q.model, stream: true, max_tokens: 16000, system: q.system, messages }, betas: string[] = [];
     if (q.effort === 'off') { if (w.think === 0) body.thinking = { type: 'disabled' }; else if (w.think === 1) body.output_config = { effort: 'low' }; }
     else if (w.think === 0) { body.thinking = { type: 'adaptive', display: 'summarized' }; body.output_config = { effort: q.effort }; }
-    else if (w.think === 1) body.thinking = { type: 'enabled', budget_tokens: BUDGET[q.effort] };
+    else if (w.think === 1) { body.thinking = { type: 'enabled', budget_tokens: BUDGET[q.effort] }; body.max_tokens += BUDGET[q.effort]; }
     const tools: Json[] = w.tools ? q.tools.map((o) => ({ name: o.name, description: o.about, input_schema: o.input })) : [];
     if (w.search) tools.push({ type: 'web_search_20260318', name: 'web_search', max_uses: 5, allowed_callers: ['direct'] });
+    const names = labels(q.servers);
     if (w.tools && q.servers.length) {
       betas.push('mcp-client-2026-11-21');
-      body.mcp_servers = q.servers.map((s, i) => ({ type: 'url', url: s.address, name: label(s, i), ...(s.key ? { authorization_token: s.key } : {}) }));
-      q.servers.forEach((s, i) => tools.push({ type: 'mcp_toolset', mcp_server_name: label(s, i) }));
+      body.mcp_servers = q.servers.map((s, i) => ({ type: 'url', url: s.address, name: names[i], ...(s.key ? { authorization_token: s.key } : {}) }));
+      q.servers.forEach((_, i) => tools.push({ type: 'mcp_toolset', mcp_server_name: names[i] }));
     }
     if (tools.length) body.tools = tools;
     return { path: '/messages', headers: { 'x-api-key': q.key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true', ...(betas.length ? { 'anthropic-beta': betas.join(',') } : {}) }, body };

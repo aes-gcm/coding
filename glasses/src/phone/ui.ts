@@ -118,6 +118,8 @@ export class Phone {
       if (chat === null) void this.#show(this.#host.chat.id);
       this.draw();
     };
+    // A tap on the glasses does the same.
+    this.#host.sendTyped = send;
     return h('div', { class: 'composer', key: 'composer' },
       this.#photos.length ? h('div', { class: 'thumbs' }, this.#photos.map((p, i) => h('button', { 'aria-label': t('erase'), onclick: () => { this.#photos.splice(i, 1); this.draw(); } }, h('img', { src: p, alt: '' }), icon(I.close, 20)))) : null,
       h('textarea', { rows: 1, placeholder: t('message'), 'aria-label': t('message'), value: this.#draft, oninput: (e: Event) => { const f = e.target as HTMLTextAreaElement; this.#draft = f.value; f.style.height = 'auto'; f.style.height = `${Math.min(190, f.scrollHeight)}px`; this.#host.typing(f.value); this.draw(); } }),
@@ -242,7 +244,7 @@ export class Phone {
         s?.key && !(first && fresh) ? [h('div', { class: 'head' }, t('models')), h('div', { class: 'group' },
           h('div', { class: 'line' }, h('input', { class: 'field', placeholder: t('addModel'), autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', onchange: (e: Event) => { const f = e.target as HTMLInputElement, m = f.value.trim(); f.value = ''; if (m) this.#host.change((x) => { const y = x.services.find((z) => z.id === k.id)!; if (!y.own.includes(m)) y.own.unshift(m); x.chosen = { service: k.id, model: m }; }); } })),
           usable.slice(0, 200).map((m) => this.#row({ key: m, name: modelName(m), about: m, tick: this.#host.settings.chosen?.service === k.id && this.#host.settings.chosen.model === m, go: () => this.#host.change((x) => { x.chosen = { service: k.id, model: m }; }) }))),
-          h('div', { class: 'group', style: 'margin-top:20px' }, this.#row({ name: t('refresh'), tick: false, go: () => void check(s.key) }), this.#row({ name: t('deleteKey'), bad: true, go: () => this.#ask({ title: t('deleteKeyAsk', { name: k.name }), yes: t('deleteKey'), bad: true, f: () => { this.#host.change((x) => { x.services = x.services.filter((y) => y.id !== k.id); if (x.chosen?.service === k.id) { const o = x.services.find((y) => y.key), ok = o && known(o.id); x.chosen = o && ok ? { service: o.id, model: firstModel(ok, allModels(o)) } : null; } }); this.#back(); } }) }))] : null,
+          h('div', { class: 'group', style: 'margin-top:20px' }, this.#row({ name: t('refresh'), tick: false, go: () => void check(s.key) }), this.#row({ name: t('deleteKey'), bad: true, go: () => this.#ask({ title: t('deleteKeyAsk', { name: k.name }), yes: t('deleteKey'), bad: true, f: () => { this.#host.change((x) => { delete x.keys[k.id]; x.services = x.services.filter((y) => y.id !== k.id); if (x.chosen?.service === k.id) { const o = x.services.find((y) => y.key), ok = o && known(o.id); x.chosen = o && ok ? { service: o.id, model: firstModel(ok, allModels(o)) } : null; } }); this.#back(); } }) }))] : null,
         h('div', { class: 'foot' }))];
     } };
   }
@@ -286,7 +288,8 @@ export class Phone {
     const s = this.#host.settings, has = keyOf(s, id), st = this.#keyState.get(id);
     const put = (v: string) => {
       this.#keyState.set(id, { state: v && check ? 'checking' : 'good', words: '' });
-      this.#host.change((x) => { if (v) x.keys[id] = v; else delete x.keys[id]; });
+      // A service that answers has its key in one place only.
+      this.#host.change((x) => { const own = x.services.find((y) => y.id === id && y.key); if (own && v) { own.key = v; delete x.keys[id]; } else if (v) x.keys[id] = v; else delete x.keys[id]; });
       if (v && check) void check(v).then(() => this.#keyState.set(id, { state: 'good', words: '' }), (e: Error) => this.#keyState.set(id, { state: 'bad', words: e.message })).then(() => this.draw());
     };
     return [h('div', { class: 'head', key: `kh-${id}` }, t('keyFor', { name })),
@@ -351,10 +354,11 @@ export class Phone {
   #server(id: string): Screen {
     const at = () => this.#host.settings.servers.find((x) => x.id === id), put = (f: (x: McpServer) => void) => this.#host.change((s) => { const x = s.servers.find((y) => y.id === id); if (x) f(x); });
     const field = (name: Word, v: string, f: (x: McpServer, v: string) => void, type = 'text') => h('div', { class: 'line' }, h('input', { class: 'field', type, placeholder: t(name), value: v, key: name, autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', oninput: (e: Event) => put((x) => f(x, (e.target as HTMLInputElement).value.trim())) }));
+    let asks = !at()?.key;
     return { name: `server-${id}`, form: true, left: () => { if (!at()?.address) this.#host.change((s) => { s.servers = s.servers.filter((x) => x.id !== id); }); }, draw: () => {
       const x = at();
       if (!x) return [this.#bar(t('ownServer'))];
-      return [this.#bar(x.name || t('ownServer')), h('div', { class: 'scroll' }, h('div', { class: 'group' }, field('serverName', x.name, (y, v) => { y.name = v; }), field('serverAddress', x.address, (y, v) => { y.address = v; }), field('serverKey', x.key ? keyTail(x.key) : '', (y, v) => { if (!v.startsWith('…')) y.key = v; })), h('div', { class: 'note' }, t('viaModel')),
+      return [this.#bar(x.name || t('ownServer')), h('div', { class: 'scroll' }, h('div', { class: 'group' }, field('serverName', x.name, (y, v) => { y.name = v; }), field('serverAddress', x.address, (y, v) => { y.address = v; }), x.key && !asks ? h('div', { class: 'line', key: 'has' }, h('div', null, keyTail(x.key)), h('button', { onclick: () => { asks = true; this.draw(); } }, t('changeKey'))) : h('div', { class: 'line', key: 'serverKey' }, h('input', { class: 'field', placeholder: t('serverKey'), autocapitalize: 'off', autocorrect: 'off', autocomplete: 'off', spellcheck: 'false', oninput: (e: Event) => { asks = true; const v = (e.target as HTMLInputElement).value.trim(); put((y) => { y.key = v; }); } }))), h('div', { class: 'note' }, t('viaModel')),
         h('div', { class: 'group', style: 'margin-top:20px' }, this.#row({ name: t('useTools'), on: x.on, flip: () => put((y) => { y.on = !y.on; }) }), this.#row({ name: t('deleteServer'), bad: true, go: () => { this.#host.change((s) => { s.servers = s.servers.filter((y) => y.id !== id); }); this.#back(); } })), h('div', { class: 'foot' }))];
     } };
   }

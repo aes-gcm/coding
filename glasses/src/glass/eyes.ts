@@ -21,6 +21,11 @@ export class Eyes {
   constructor(bridge: Bridge) { this.#bridge = bridge; }
 
   get page(): Page | null { return this.#want; }
+  /** Is this row on the glasses the one that is meant? A tap can still belong to the list before. */
+  isRow(index: number, name?: string): boolean {
+    const want = this.#want, l = want?.boxes.find((b) => b.kind === 'list');
+    return !!l && !this.#again && this.#there?.page.layout === want!.layout && (name === undefined || l.items[index] === name);
+  }
   show(p: Page, again = false): void { this.#want = p; if (again) this.#again = true; this.onChange(); void this.#pump(); }
   /** After the glasses were away nothing is certain. */
   forget(): void { this.#there = null; void this.#pump(); }
@@ -80,7 +85,11 @@ export class Eyes {
       this.#created = ok;
       // The page of the phone was loaded again while the glasses still had ours: then only a rebuild is taken.
       if (!ok && this.#failed > 0) { ok = await this.#bridge.rebuildPageContainer(new RebuildPageContainer(page)); this.#created = ok; }
-    } else ok = await this.#bridge.rebuildPageContainer(new RebuildPageContainer(page));
+    } else {
+      ok = await this.#bridge.rebuildPageContainer(new RebuildPageContainer(page));
+      // The glasses may have lost the page altogether: then only a first one is taken.
+      if (!ok && this.#failed > 1) ok = (await this.#bridge.createStartUpPageContainer(new CreateStartUpPageContainer(page))) === 0;
+    }
     if (ok) this.#there = { page: p, texts: new Map(p.boxes.flatMap((b) => (b.kind === 'text' ? [[b.id, key(b)] as const] : []))), images: new Map() };
     return ok;
   }
