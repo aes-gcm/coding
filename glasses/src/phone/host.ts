@@ -1,7 +1,7 @@
 // What the page of the phone may ask of the program, and what it is told. The program is src/core/app.ts.
 import type { Page } from '../glass/page.ts';
 import type { Chat, Line, Said } from '../core/chats.ts';
-import type { McpServer, Settings } from '../core/settings.ts';
+import type { Settings } from '../core/settings.ts';
 
 export interface Live {
   phase: 'idle' | 'listening' | 'writing' | 'thinking' | 'answering';
@@ -38,7 +38,6 @@ export interface Host {
   /** Asks a service for its models with this key; throws with words. */
   check(service: string, key: string): Promise<string[]>;
   checkVoice(service: string, key: string): Promise<void>;
-  checkServer(s: McpServer): Promise<string[]>;
   tryVoice(on: boolean): void;
   readonly trial: { on: boolean; words: string; level: number; error: string } | null;
   readonly screen: { page: Page | null; connected: boolean };

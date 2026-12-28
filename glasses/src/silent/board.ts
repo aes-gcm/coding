@@ -123,12 +123,3 @@ export class Board {
     return { text: this.text, hint: unsure.length ? `(Typed with few keys: a dictionary guessed the words. What the same keys could mean as well: ${unsure.slice(0, 12).join('; ')}.)` : '' };
   }
 }
-
-const LISTS = import.meta.glob<string>('./words/*.txt', { query: '?raw', import: 'default' });
-const loaded = new Map<string, Promise<Dictionary>>();
-export function dictionary(l: string): Promise<Dictionary> {
-  const id = LISTS[`./words/${l}.txt`] ? l : 'en';
-  let d = loaded.get(id);
-  if (!d) loaded.set(id, (d = LISTS[`./words/${id}.txt`]().then((s) => new Dictionary(id, s))));
-  return d;
-}

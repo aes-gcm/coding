@@ -10,7 +10,7 @@ import { checkVoice } from '../voice/scribes.ts';
 import { setLanguage, t } from '../words/index.ts';
 import { type Asked, type Chat, Chats, type Line, type Picture, type Said, newChat, newId } from './chats.ts';
 import { known } from './services.ts';
-import { type McpServer, type Settings, type VoiceId, fresh, keyOf, load, save } from './settings.ts';
+import { type Settings, type VoiceId, fresh, keyOf, load, save } from './settings.ts';
 import { Store } from './store.ts';
 import { answer } from './talk.ts';
 
@@ -204,7 +204,6 @@ export class App implements Host {
 
   check(service: string, key: string): Promise<string[]> { return models(known(service)!, key); }
   checkVoice(id: string, key: string): Promise<void> { return checkVoice(id as VoiceId, key); }
-  async checkServer(s: McpServer): Promise<string[]> { return (await server(s).list()).map((x) => x.name); }
 
   /** The program is being left: nothing stays on. */
   async leave(): Promise<void> { clearInterval(this.#tick); this.stop(); await Promise.allSettled([this.mic.stop(), this.bridge.imuControl(false), this.#store.settled()]); }

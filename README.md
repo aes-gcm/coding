@@ -78,6 +78,8 @@ you list, and looks empty to everyone else. [How it works](docs/REMOTE.md).
 There is also a native iPhone app, which chats with a model of your own choice as well. It is not in the App Store: you
 build it and sign it yourself. [The iPhone app](docs/IPHONE.md). And [an Android app](docs/ANDROID.md), which does the same.
 
+For Even G2 glasses there is [a voice assistant](docs/GLASSES.md) with any model and your own key: hold, speak, read.
+
 ## Updates
 
 coding looks for a new release when it starts and every few hours, installs it next to the old one, and says so at the
@@ -105,7 +107,7 @@ npm link           # puts this clone's coding on the PATH
 npm test
 ```
 
-[Windows](docs/WINDOWS.md) · [Mac app](docs/MACOS.md) · [Remote control](docs/REMOTE.md) · [iPhone app](docs/IPHONE.md) · [Android app](docs/ANDROID.md) · [Releases](docs/RELEASES.md)
+[Windows](docs/WINDOWS.md) · [Mac app](docs/MACOS.md) · [Remote control](docs/REMOTE.md) · [iPhone app](docs/IPHONE.md) · [Android app](docs/ANDROID.md) · [Glasses](docs/GLASSES.md) · [Releases](docs/RELEASES.md)
 
 ## License
 

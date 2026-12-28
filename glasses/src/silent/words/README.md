@@ -8,4 +8,4 @@ Made by `node scripts/words.mjs` from open lists, the most frequent words first.
 - [JMdict](https://www.edrdg.org/jmdict/j_jmdict.html) of the Electronic Dictionary Research and Development Group, by way of
   [jmdict-simplified](https://github.com/scriptin/jmdict-simplified) (`ja`: how the words are read)
 
-Changed: cut to 14,000 words, single letters and pieces of words left out, contractions and a few everyday words added.
+Changed: cut to 30,000 words, single letters and pieces of words left out, contractions and a few everyday words added.

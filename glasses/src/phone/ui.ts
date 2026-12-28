@@ -258,7 +258,7 @@ export class Phone {
           this.#row({ icon: I.bubble, name: t('model'), value: c ? modelName(c.model) : t('noModel'), go: () => this.#open(this.#models()) }),
           this.#row({ icon: I.mic, name: t('voice'), value: v?.name ?? t('noKeys'), go: go(() => this.#voice()) }),
           this.#row({ icon: I.brush, name: t('pictures'), value: p?.name ?? t('noKeys'), go: go(() => this.#painter()) }),
-          this.#row({ icon: I.tools, name: t('tools'), value: s.tools.on ? '' : t('effortOff'), go: go(() => this.#tools()) }),
+          this.#row({ icon: I.tools, name: t('tools'), value: s.tools.on ? '' : t('off'), go: go(() => this.#tools()) }),
           this.#row({ icon: I.plug, name: t('servers'), value: s.servers.filter((x) => x.on).map((x) => x.name).join(', '), go: go(() => this.#servers()) })),
         h('div', { class: 'group', style: 'margin-top:28px' },
           this.#row({ icon: I.globe, name: t('language'), value: s.language ? languageName(s.language) : t('likePhone'), go: go(() => this.#language()) }),
@@ -306,7 +306,7 @@ export class Phone {
         wanted ? this.#keyField(wanted.id, wanted.name, wanted.keys, (k) => this.#host.checkVoice(wanted.id, k)) : null,
         now ? [h('div', { class: 'head' }, t('tryIt')), h('div', { class: 'group' }, h('button', { class: 'line', onclick: () => this.#host.tryVoice(!trial?.on) }, icon(I.mic), h('div', null, trial?.words || (trial?.on ? t('speak') : t('tryAbout'))), trial?.on ? h('em', null, t('stop')) : null), trial?.on ? h('div', { class: 'meter' }, h('i', { style: `width:${Math.round(trial.level * 100)}%` })) : null), trial?.error ? h('div', { class: 'note wrong' }, trial.error) : null] : null,
         h('div', { class: 'head' }, t('microphone')), h('div', { class: 'group' }, (['glasses', 'phone'] as const).map((m) => this.#row({ name: t(m === 'glasses' ? 'micGlasses' : 'micPhone'), tick: s.voice.mic === m, go: () => this.#host.change((x) => { x.voice.mic = m; }) }))),
-        h('div', { class: 'head' }, t('pause')), h('div', { class: 'group' }, [1.5, 2, 3, 5].map((n) => this.#row({ name: t('seconds', { s: n }), tick: s.voice.pause === n, go: () => this.#host.change((x) => { x.voice.pause = n; }) }))),
+        h('div', { class: 'head' }, t('pause')), h('div', { class: 'group' }, [1.5, 2, 3, 5].map((n) => this.#row({ name: t('seconds', { s: n.toLocaleString(language()) }), tick: s.voice.pause === n, go: () => this.#host.change((x) => { x.voice.pause = n; }) }))),
         h('div', { class: 'group', style: 'margin-top:28px' }, this.#row({ name: t('spokenLanguage'), value: s.voice.language ? spoken(s.voice.language) : t('automatic'), go: () => this.#push(this.#spokenLanguage()) })),
         h('div', { class: 'head' }, t('wordsToKnow')), this.#area(s.voice.words.join('\n'), '', (v) => this.#host.change((x) => { x.voice.words = v.split('\n').map((w) => w.trim()).filter(Boolean); })), h('div', { class: 'note' }, t('wordsAbout')), h('div', { class: 'foot' }))];
     } };
@@ -341,10 +341,10 @@ export class Phone {
 
   #servers(): Screen {
     return { name: 'servers', form: true, draw: () => {
-      const s = this.#host.settings, c = s.chosen && known(s.chosen.service), via = c?.id === 'anthropic' || c?.id === 'openai', own = s.servers.filter((x) => !READY.some((r) => r.id === x.id));
+      const s = this.#host.settings, c = s.chosen && known(s.chosen.service), via = c?.id === 'anthropic' || c?.id === 'openai' || c?.id === 'xai', own = s.servers.filter((x) => !READY.some((r) => r.id === x.id));
       return [this.#bar(t('servers')), h('div', { class: 'scroll' }, h('div', { class: 'note', style: 'padding-top:0' }, t('serversAbout')),
-        h('div', { class: 'head' }, t('readyServers')), h('div', { class: 'group' }, READY.map((r) => { const x = s.servers.find((y) => y.id === r.id); return this.#row({ name: r.name, about: r.about, on: !!x?.on, flip: () => this.#host.change((y) => { const z = y.servers.find((q) => q.id === r.id); if (z) z.on = !z.on; else y.servers.push({ id: r.id, name: r.name, address: r.address, key: '', on: true, via: 'page' }); }) }); })),
-        h('div', { class: 'head' }, t('ownServer')), h('div', { class: 'group' }, own.map((x) => this.#row({ name: x.name || x.address, about: x.address.replace(/^https:\/\//, ''), value: x.on ? '' : t('effortOff'), go: () => this.#push(this.#server(x.id)) })), this.#row({ name: t('add'), go: () => { const id = newId(); this.#host.change((y) => { y.servers.push({ id, name: '', address: '', key: '', on: true, via: 'model' }); }); this.#push(this.#server(id)); } })),
+        h('div', { class: 'head' }, t('readyServers')), h('div', { class: 'group' }, READY.map((r) => { const x = s.servers.find((y) => y.id === r.id); return this.#row({ name: r.name, about: t(r.about), on: !!x?.on, flip: () => this.#host.change((y) => { const z = y.servers.find((q) => q.id === r.id); if (z) z.on = !z.on; else y.servers.push({ id: r.id, name: r.name, address: r.address, key: '', on: true, via: 'page' }); }) }); })),
+        h('div', { class: 'head' }, t('ownServer')), h('div', { class: 'group' }, own.map((x) => this.#row({ name: x.name || x.address, about: x.address.replace(/^https:\/\//, ''), value: x.on ? '' : t('off'), go: () => this.#push(this.#server(x.id)) })), this.#row({ name: t('add'), go: () => { const id = newId(); this.#host.change((y) => { y.servers.push({ id, name: '', address: '', key: '', on: true, via: 'model' }); }); this.#push(this.#server(id)); } })),
         h('div', { class: 'note' }, t('viaModel')), h('div', { class: `note${via ? ' right' : ''}` }, via ? t('viaModelNow', { name: c!.name }) : t('viaModelNot')), h('div', { class: 'foot' }))];
     } };
   }

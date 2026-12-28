@@ -16,7 +16,8 @@ export class Mcp {
 
   async #post(message: Json, signal?: AbortSignal): Promise<Json | null> {
     const id = message.id as number | undefined;
-    const a = await send({ name: this.#server.name, url: this.#server.address, json: { jsonrpc: '2.0', ...message }, signal, wait: 60_000, headers: { accept: 'application/json, text/event-stream', ...(this.#open ? { 'mcp-protocol-version': this.#version } : {}), ...(this.#session ? { 'mcp-session-id': this.#session } : {}), ...(this.#server.key ? { authorization: `Bearer ${this.#server.key}` } : {}) } });
+    // "There is no such model" would be the wrong words here.
+    const a = await send({ name: this.#server.name, url: this.#server.address, json: { jsonrpc: '2.0', ...message }, signal, wait: 60_000, headers: { accept: 'application/json, text/event-stream', ...(this.#open ? { 'mcp-protocol-version': this.#version } : {}), ...(this.#session ? { 'mcp-session-id': this.#session } : {}), ...(this.#server.key ? { authorization: `Bearer ${this.#server.key}` } : {}) } }).catch((e) => { throw e instanceof Failure && e.kind === 'model' ? new Failure('broken', `${this.#server.name}: ${t('badServer')}`, e.code) : e; });
     const s = a.headers.get('mcp-session-id');
     if (s) this.#session = s;
     if (id === undefined) return null;

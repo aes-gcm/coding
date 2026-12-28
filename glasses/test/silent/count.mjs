@@ -1,9 +1,10 @@
 // How many gestures does a letter take on the keyboards for the glasses? A swipe moves the focus by one row, a tap chooses.
-//   node test/silent/count.mjs <folder with ru.txt and en.txt: "word count" per line>
+//   node test/silent/count.mjs
 import { readFileSync } from 'node:fs';
+import { groupsOf } from '../../src/silent/board.ts';
 import * as P from './phrases.mjs';
-const dir = process.argv[2], ABC = { ru: 'абвгдеёжзийклмнопрстуфхцчшщъыьэюя', en: 'abcdefghijklmnopqrstuvwxyz' };
-const words = (l, n) => readFileSync(`${dir}/${l}.txt`, 'utf8').split('\n').map((x) => x.split(' ')).filter(([w]) => w && [...w].every((c) => ABC[l].includes(c))).slice(0, n).map(([w, c]) => [w, +c]);
+const dir = new URL('../../src/silent/words', import.meta.url).pathname, ABC = { ru: 'абвгдеёжзийклмнопрстуфхцчшщъыьэюя', en: 'abcdefghijklmnopqrstuvwxyz' };
+const words = (l, n) => readFileSync(`${dir}/${l}.txt`, 'utf8').split('\n').filter((w) => w && [...w].every((c) => ABC[l].includes(c))).slice(0, n).map((w) => [w, 1]);
 const typed = (l) => P[l].map((s) => s.split(' '));
 const letters = (ph) => ph.reduce((n, p) => n + p.join(' ').length + 1, 0); // with spaces, and one for sending
 
@@ -53,13 +54,13 @@ function grouped(l, dict, groups, rows, finish) {
 const split = (abc, cuts) => { const o = []; let a = 0; for (const c of [...cuts, abc.length]) { o.push(abc.slice(a, c)); a = c; } return o; };
 const arrange = (G, extra) => { const r = Array.from({ length: G }, (_, i) => i), m = Math.ceil(G / 2); return [...extra.top, ...r.slice(0, m), ...extra.mid, ...r.slice(m), ...extra.end]; };
 function best(l, G, extra, finish) {
-  const abc = ABC[l], small = words(l, 6000), full = words(l, 20000), rows = arrange(G, extra);
+  const abc = ABC[l], small = words(l, 6000), full = words(l, 30000), rows = arrange(G, extra);
   let cuts = Array.from({ length: G - 1 }, (_, i) => Math.round(((i + 1) * abc.length) / G)), score = grouped(l, small, split(abc, cuts), rows, finish).g;
   for (let better = true; better;) { better = false; for (let i = 0; i < cuts.length; i++) for (const d of [-1, 1]) { const c = [...cuts]; c[i] += d; if (c[i] <= (c[i - 1] ?? 0) || c[i] >= (c[i + 1] ?? abc.length)) continue; const s = grouped(l, small, split(abc, c), rows, finish).g; if (s < score) { score = s; cuts = c; better = true; } } }
   return { cuts: split(abc, cuts), rows, ...grouped(l, full, split(abc, cuts), rows, finish) };
 }
 // 4. Three gestures, three groups: up, tap, down. No list at all.
-function direct(l) { const t = best(l, 3, { top: ['other'], mid: ['space'], end: ['send'] }, false); let g = 0; const { of, exact } = tables(l, words(l, 20000), t.cuts); for (const p of typed(l)) { for (const w of p) { const r = exact.get([...w].map((x) => of[x]).join(''))?.indexOf(w) ?? 20; g += w.length + 2 + r; } g += 2; } return g; }
+function direct(l) { const t = best(l, 3, { top: ['other'], mid: ['space'], end: ['send'] }, false); let g = 0; const { of, exact } = tables(l, words(l, 30000), t.cuts); for (const p of typed(l)) { for (const w of p) { const r = exact.get([...w].map((x) => of[x]).join(''))?.indexOf(w) ?? 20; g += w.length + 2 + r; } g += 2; } return g; }
 
 
 // 5. The rows in every order that keeps the groups in the order of the alphabet.
@@ -72,12 +73,14 @@ function orders(l, G, finish) {
     for (let i = 0; i <= rows.length; i++) put([...rows.slice(0, i), left[0], ...rows.slice(i)], left.slice(1));
   };
   put(Array.from({ length: G }, (_, i) => i), extra);
-  return { cuts, rows: found.rows, ...grouped(l, words(l, 20000), cuts, found.rows, finish) };
+  return { cuts, rows: found.rows, ...grouped(l, words(l, 30000), cuts, found.rows, finish) };
 }
 for (const l of ['ru', 'en']) {
   const n = letters(typed(l)), say = (name, g, more = '') => console.log(`${l}  ${name.padEnd(44)} ${(g / n).toFixed(2)} gestures a letter ${more}`);
   console.log(`${l}: ${P[l].length} phrases, ${n} letters with spaces`);
   say('every letter a row', single(l)); say('6 groups, then the letter', twice(l, 6)); say('three gestures, three groups', direct(l));
   for (const [name, extra, fin] of [['space in the middle', { top: ['send', 'other'], mid: ['space'], end: ['delete'] }, false], ['and "finish the word"', { top: ['send', 'other'], mid: ['finish', 'space'], end: ['delete'] }, true]]) for (const G of [3, 4, 5, 6]) { const r = best(l, G, extra, fin); say(`${G} groups, ${name}`, r.g, `first guess ${(r.first * 100).toFixed(0)} %, unknown ${r.unknown}, ${r.cuts.join(' ')}`); }
+  const [g, at] = groupsOf(l), built = ['other', 'finish', ...g.map((_, i) => i).slice(0, at), 'space', ...g.map((_, i) => i).slice(at), 'delete', 'send'], b = grouped(l, words(l, 30000), g, built, true);
+  say('AS IT IS BUILT', b.g, `first guess ${(b.first * 100).toFixed(0)} %, unknown ${b.unknown}, ${built.map((x) => (typeof x === 'number' ? g[x] : x)).join(' | ')}`);
   for (const fin of [false, true]) for (const G of [4, 5, 6]) { const r = orders(l, G, fin); say(`${G} groups, best order${fin ? ', finish' : ''}`, r.g, `first guess ${(r.first * 100).toFixed(0)} %, ${r.rows.map((x) => (typeof x === 'number' ? r.cuts[x] : x)).join(' | ')}`); }
 }

@@ -116,9 +116,12 @@ export function keys(text: string, rows: readonly string[], menu?: Menu): Page {
 }
 
 /** A picture over the whole screen, in four parts. */
-export function whole(g: Gray, menu?: Menu, right = ''): Page {
+export function whole(from: Gray, menu?: Menu, right = ''): Page {
+  const g = { ...from, px: from.px.slice() }, note = right ? apart('', right, WIDE) : ' ';
+  // Where the page is told, the picture makes room: words on light cannot be read.
+  if (right) { const w = width(right) + 22, x = LEFT + width(note) - w + 10, y = STATUS + 5, hole = round({ w, h: 30, px: new Uint8Array(w * 30).fill(1) }, 10); hole.px.forEach((v, i) => { if (v) g.px[(y + Math.floor(i / w)) * g.w + x + (i % w)] = 0; }); }
   const tile = (id: number, x: number, y: number): ImageBox => ({ kind: 'image', id, name: `part-${id}`, x, y, w: 288, h: 144, z: id + 1, image: cut(g, x, y, 288, 144) });
-  return { layout: 'whole', menu, boxes: [{ kind: 'text', id: 5, name: 'main', x: 0, y: 0, w: 576, h: 288, z: 1, text: ' ', capture: true }, tile(1, 0, 0), tile(2, 288, 0), tile(3, 0, 144), tile(4, 288, 144), { kind: 'text', id: 6, name: 'status', x: LEFT, y: STATUS + 8, w: SCREEN.w - LEFT - 6, h: LINE + 4, z: 9, text: right ? apart('', right, WIDE) : ' ', bright: 4 }] };
+  return { layout: 'whole', menu, boxes: [{ kind: 'text', id: 5, name: 'main', x: 0, y: 0, w: 576, h: 288, z: 1, text: ' ', capture: true }, tile(1, 0, 0), tile(2, 288, 0), tile(3, 0, 144), tile(4, 288, 144), { kind: 'text', id: 6, name: 'status', x: LEFT, y: STATUS + 8, w: SCREEN.w - LEFT - 6, h: LINE + 4, z: 9, text: note, bright: 4 }] };
 }
 
 /** Corners as the apps have them, so that a photo is not a box. */

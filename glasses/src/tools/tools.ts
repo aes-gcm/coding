@@ -124,7 +124,7 @@ export async function kitbag(s: Settings, signal: AbortSignal): Promise<Kitbag> 
       by.set(name, async (i, r) => {
         const mark = `${x.id}/${f.name}`;
         if (s.tools.ask && !f.reads && !ready && !allowed.has(mark)) {
-          const a = await r.ask(t('usingTool', { what: `${x.name}: ${f.name.replace(/_/g, ' ')}` }), brief(i), [t('allow'), t('deny'), t('always')]);
+          const a = await r.ask(t('mayUse', { what: `${x.name}: ${f.name.replace(/_/g, ' ')}` }), brief(i), [t('allow'), t('deny'), t('always')]);
           if (a !== 0 && a !== 2) return { text: 'The user did not allow it.', failed: true };
           if (a === 2) allowed.add(mark);
         }

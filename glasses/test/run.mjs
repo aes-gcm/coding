@@ -12,7 +12,7 @@ const one = (f) => new Promise((ok) => {
   c.stdout.on('data', (d) => { said += d; }); c.stderr.on('data', (d) => { said += d; });
   c.on('exit', (code) => {
     writeFileSync(`${here}out/${f.replace('.test.mjs', '.log')}`, said);
-    const good = (said.match(/^✔ /gm) ?? []).length;
+    const good = (said.match(/^\s*✔ /gm) ?? []).length;
     console.log(`${code ? '✖' : '✔'} ${f.replace('.test.mjs', '')}: ${good} good, ${Math.round((Date.now() - began) / 1000)} s`);
     if (code) { failed++; console.log((said.split('✖ failing tests:')[1] ?? said).replace(/^\s+(log|debug|info): .*\n/gm, '').slice(0, 6000)); }
     ok();

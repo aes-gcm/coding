@@ -96,7 +96,7 @@ test('nothing was said: nothing is sent', async () => {
   await g.until(() => window.host.mic);
   await g.speak(sound(0, 1), 10);
   await g.act('release');
-  await g.shows(/Nothing was heard/);
+  await g.shows(/Nothing was heard. Try again/);
   assert.equal(st.s.asked.filter((a) => a.way).length, st.s.asked.slice(0, n).filter((a) => a.way).length);
   assert.equal(st.s.uploads.length, u);
   await g.clean();

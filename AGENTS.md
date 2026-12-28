@@ -15,6 +15,8 @@
   and everything in `~/.coding` with the terminal: `docs/MACOS.md`. Tests: `mac/test.sh`.
 - The Android app is in `android` (Kotlin, Compose; llama.cpp as a library): `docs/ANDROID.md`. It follows the iPhone app, file by file.
   What changes in one of them belongs into the other.
+- The app for Even G2 glasses is in `glasses` (TypeScript, Vite, Even's SDK): `docs/GLASSES.md`. A voice assistant of its own; it shares
+  nothing with `src`. Tests: `cd glasses && npm test`.
 - How the apps look and behave, with sizes, icons and pictures: `design/README.md`. An app for another system follows it.
 - Remote control and updates give access to the whole computer. Before changing them read "Security, and what must stay
   true" in `docs/REMOTE.md`, and `docs/RELEASES.md`.

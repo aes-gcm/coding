@@ -68,7 +68,7 @@ hr { border: 0; border-top: 1px solid var(--hair); width: 100%; }
 .quiet { font-size: 15px; color: var(--second); } .thoughts { font-size: 15px; line-height: 1.4; color: var(--second); border-left: 2px solid var(--hair); padding-left: 12px; white-space: pre-wrap; }
 .moving { background: linear-gradient(90deg, var(--second) 30%, var(--ink) 50%, var(--second) 70%) 0 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: light 1.6s linear infinite; }
 @keyframes light { from { background-position: 100% 0; } to { background-position: 0 0; } }
-.made { border-radius: 24px; width: 100%; display: block; background: var(--card); } .made.dark { background: #000; padding: 14px; }
+.made { border-radius: 24px; width: 100%; display: block; background: var(--card); } .made.dark { background: #000; padding: 14px; object-fit: contain; }
 .number { font-size: 56px; font-weight: 700; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .under { display: flex; gap: 6px; color: var(--second); margin: -4px 0 0 -8px; } .under button { padding: 8px; display: flex; align-items: center; gap: 6px; font-size: 13px; }
 .wrong { color: var(--bad); font-size: 15px; }

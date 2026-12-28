@@ -9,7 +9,7 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 
-const dir = process.argv[2], out = new URL('../src/silent/words/', import.meta.url).pathname, MOST = 14000;
+const dir = process.argv[2], out = new URL('../src/silent/words/', import.meta.url).pathname, MOST = 30000;
 const read = (l) => readFileSync(join(dir, `${l}.txt`), 'utf8').split('\n').map((x) => x.trim().split(' ')[0]).filter(Boolean);
 const write = (l, w) => { writeFileSync(join(out, `${l}.txt`), w.join('\n')); console.log(l, w.length, w.slice(0, 8).join(' ')); };
 

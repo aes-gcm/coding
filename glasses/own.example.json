@@ -1,0 +1,3 @@
+[
+  { "name": "My service", "address": "https://ai.example.com/v1", "format": "chat" }
+]

@@ -11,7 +11,10 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 export const LONG = Array.from({ length: 60 }, (_, i) => `Sentence number ${i + 1} says something that is worth reading and goes on for a while.`).join(' ');
 
 /** What the model does. `got`: what the tools have answered in this go. */
-function plan(q, got, tools) {
+function plan(q, got, tools, answers) {
+  // What the pictures for the store say.
+  const mine = Object.entries(answers ?? {}).find(([k]) => q.startsWith(k))?.[1];
+  if (mine) return mine.length > 1 ? [mine[got.length ? 1 : 0]] : mine;
   const has = (n) => tools.includes(n), call = (name, input) => ({ call: { name, input } }), w = q.toLowerCase();
   if (got.length) {
     if (/twice/.test(w) && got.length < 2) return [{ text: 'First one. ' }, call('wikipedia', { query: 'second' })];
@@ -91,7 +94,7 @@ export async function services({ dist, heard = 'What is the weather in Rome' }) 
       if (/noeffort/.test(w) && (j.reasoning?.effort || j.reasoning_effort || j.output_config || j.generationConfig)) return say(400, { error: { message: 'Unsupported parameter: reasoning effort' } });
       r.writeHead(200, { ...head, 'content-type': 'text/event-stream' });
       let n = 0;
-      for (const e of WAYS[way].write(plan(a.q, a.got, a.tools))) {
+      for (const e of WAYS[way].write(plan(a.q, a.got, a.tools, S.answers))) {
         if (e.pause) { await wait(e.pause); continue; }
         if (/break/.test(w) && ++n > 6) { r.destroy(); return; }
         if (r.destroyed) return;

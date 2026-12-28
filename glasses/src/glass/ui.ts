@@ -5,7 +5,8 @@ import type { App } from '../core/app.ts';
 import { forTalk, modelName } from '../core/services.ts';
 import type { Said } from '../core/chats.ts';
 import { toGlasses, writtenOut } from '../tools/images.ts';
-import { Board, type Row, dictionary } from '../silent/board.ts';
+import { Board, type Row } from '../silent/board.ts';
+import { dictionary } from '../silent/lists.ts';
 import { LANGUAGES, language, t } from '../words/index.ts';
 import type { Eyes } from './eyes.ts';
 import { type Gray, gray, paste } from './gray.ts';
@@ -241,7 +242,7 @@ export class Glasses {
       case 'say': return talk({ text: lines(v.text), bar: { kind: 'face', face: v.retry ? 'wrong' : 'ready' }, right: v.retry ? t('tapAgain') : '', menu });
       case 'list': return list(clean(v.title), v.items.map((i) => clean(i.name)), { menu });
       case 'keys': {
-        const n = v.board.now(), sep = n.text && n.open ? ' ' : '', text = wrap(clean(`${n.text}${sep}${n.open}▁`), NARROW).slice(-5), more = [n.other ? t('or', { what: n.other }) : '', n.longer ? `→ ${n.longer}` : ''].filter(Boolean).map((s) => fit(clean(s), NARROW));
+        const n = v.board.now(), sep = n.text && n.open ? ' ' : '', text = wrap(clean(`${n.text}${sep}${n.open}▁`), NARROW).slice(-5), more = [n.other ? t('or', { what: n.other }) : '', n.longer && n.longer !== n.other ? `→ ${n.longer}` : ''].filter(Boolean).map((s) => fit(clean(s), NARROW));
         return keys([...text, ...(more.length ? ['', ...more] : [])].join('\n'), v.board.rows().map((r) => this.#rowName(r)), menu);
       }
       case 'chat': break;

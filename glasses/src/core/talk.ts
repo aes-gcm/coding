@@ -94,7 +94,7 @@ export async function answer(chat: Chat, a: Around): Promise<Said> {
       const go: Go = { raw, calls };
       if (approvals.length) {
         go.approvals = [];
-        for (const x of approvals) { let i: Json = {}; try { i = JSON.parse(x.input || '{}') as Json; } catch { /* shown as nothing */ } go.approvals.push({ id: x.id, yes: (await a.ask(t('usingTool', { what: x.name.replace(/_/g, ' ') }), brief(i), [t('allow'), t('deny')])) === 0 }); }
+        for (const x of approvals) { let i: Json = {}; try { i = JSON.parse(x.input || '{}') as Json; } catch { /* shown as nothing */ } go.approvals.push({ id: x.id, yes: (await a.ask(t('mayUse', { what: x.name.replace(/_/g, ' ') }), brief(i), [t('allow'), t('deny')])) === 0 }); }
       }
       // One after another: two questions to the user at once would be one too many.
       for (const x of calls) {
