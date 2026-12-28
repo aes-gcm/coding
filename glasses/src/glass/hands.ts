@@ -8,8 +8,9 @@ export type Hand =
   | { kind: 'tap' } | { kind: 'undo' } | { kind: 'double' } | { kind: 'next' } | { kind: 'previous' } | { kind: 'hold' } | { kind: 'release' }
   | { kind: 'row'; index: number } | { kind: 'menu'; id: number } | { kind: 'over'; on: boolean } | { kind: 'gone' };
 
-/** The second report of a tap; a tap that belongs to a swipe; swipes that are one; how long a tap waits to be sure. */
-const SAME_TAP = 650, NEAR_SWIPE = 300, SAME_SWIPE = 250, ONE_SWIPE = 600, SURE = 140;
+/** The second report of a tap; a tap that belongs to a swipe; swipes that are one. How long a tap waits to be sure: the page reports
+ *  it at once, when it can still become two; the system about 350 ms later, when it cannot. */
+const SAME_TAP = 650, NEAR_SWIPE = 300, SAME_SWIPE = 250, ONE_SWIPE = 600, SURE = 120, UNSURE = 420;
 
 export class Hands {
   #say: (h: Hand) => void; #now: () => number;
@@ -23,11 +24,12 @@ export class Hands {
     switch (type) {
       case E.CLICK_EVENT:
         if (l) { if (now - this.#rowAt > 350 && now - this.#doubleAt > 400) { this.#rowAt = now; this.#say({ kind: 'row', index: l.currentSelectItemIndex ?? 0 }); } return; }
+        if (s && this.#waiting && now - this.#tapAt < SAME_TAP) { this.#commit(); return; }
         // A list reports its taps by itself; the system's second report of the same tap says nothing new.
         if (now - this.#rowAt < SAME_TAP || now - this.#tapAt < SAME_TAP || now - this.#swipeRaw < NEAR_SWIPE || now - this.#doubleAt < 400 || this.#holding) return;
         this.#tapAt = now;
         this.#say({ kind: 'down' });
-        this.#waiting = setTimeout(() => { this.#waiting = 0; this.#say({ kind: 'tap' }); }, SURE) as unknown as number;
+        this.#waiting = setTimeout(() => this.#commit(), s ? SURE : UNSURE) as unknown as number;
         return;
       case E.DOUBLE_CLICK_EVENT:
         if (now - this.#doubleAt < 400) return;
@@ -55,6 +57,7 @@ export class Hands {
       default:
     }
   }
+  #commit(): void { clearTimeout(this.#waiting); this.#waiting = 0; this.#say({ kind: 'tap' }); }
   /** A tap that was not sure yet was none. */
   #drop(): boolean {
     if (!this.#waiting) return false;

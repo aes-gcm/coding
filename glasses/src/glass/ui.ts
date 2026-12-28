@@ -60,7 +60,7 @@ export class Glasses {
     switch (h.kind) {
       case 'hold': if (v.kind === 'listen') this.#send(); else this.#speak(false); return;
       case 'release': if (v.kind === 'listen' && !v.writing && app.listening && !app.listening.tap) this.#send(); return;
-      case 'down': if (this.#tapSpeaks()) this.#begin(true); return;
+      case 'down': if (this.#tapSpeaks()) this.#begin(true, false); return;
       case 'undo': if (this.#early) { this.#early = false; app.quiet(); } else if (v.kind === 'listen' && app.listening?.tap && !v.writing) { app.quiet(); this.#go(v.back); } return;
       case 'tap': return this.#tap();
       case 'double': return this.#back();
@@ -99,10 +99,10 @@ export class Glasses {
 
   #early = false;
   /** The microphone is on before the page says so: the first word is not lost while a tap makes up its mind. */
-  #begin(tap: boolean): boolean {
+  #begin(tap: boolean, sure = true): boolean {
     try {
-      this.#app.hear(tap, { change: () => {}, end: (why) => { if (why === 'mic') { this.#app.quiet(); this.#go({ kind: 'say', text: t('noMic'), back: this.#behind() }); } else if (why === 'nothing') { this.#app.quiet(); this.#hands.letGo(); this.#go(this.#behind()); } else { this.#hands.letGo(); this.#send(); } } });
-      this.#early = tap;
+      this.#app.hear(tap, { change: () => {}, end: (why) => { if (why === 'mic') { this.#app.quiet(); this.#go({ kind: 'say', text: t('noMic'), back: this.#behind() }); } else if (why === 'nothing') { this.#app.quiet(); this.#hands.letGo(); this.#go(this.#behind()); } else { this.#hands.letGo(); this.#send(); } } }, sure);
+      this.#early = !sure;
       return true;
     } catch (e) { this.#go({ kind: 'say', text: (e as Error).message, back: this.#behind() }); return false; }
   }
@@ -112,6 +112,7 @@ export class Glasses {
     if (this.#app.busy) this.#app.stop();
     if (!this.#early && !this.#begin(tap)) return;
     this.#early = false;
+    this.#app.listening?.sure();
     this.#go({ kind: 'listen', back, wants });
   }
   #send(): void {

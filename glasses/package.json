@@ -13,5 +13,12 @@
     "@evenrealities/evenhub-cli": "0.3.2",
     "typescript": "^7.1.2",
     "vite": "^8.4.6"
+  },
+  "scripts": {
+    "manifest": "node scripts/manifest.mjs",
+    "dev": "vite",
+    "typecheck": "tsc --noEmit -p .",
+    "build": "node scripts/manifest.mjs && vite build && node scripts/addresses.mjs",
+    "test": "npm run build && node test/run.mjs"
   }
 }

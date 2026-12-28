@@ -1,0 +1,99 @@
+{
+  "package_id": "io.github.aesgcm.coding",
+  "edition": "202601",
+  "name": "coding",
+  "version": "0.1.0",
+  "min_sdk_version": "0.0.16",
+  "entrypoint": "index.html",
+  "permissions": [
+    {
+      "name": "network",
+      "desc": "Sends your question, voice and photos straight to the AI and speech services you chose, with your own key, and looks up Wikipedia, photos and weather. coding has no server of its own.",
+      "whitelist": [
+        "https://api.anthropic.com",
+        "https://api.deepgram.com",
+        "https://api.deepseek.com",
+        "https://api.elevenlabs.io",
+        "https://api.exa.ai",
+        "https://api.grok.com",
+        "https://api.groq.com",
+        "https://api.mistral.ai",
+        "https://api.open-meteo.com",
+        "https://api.openai.com",
+        "https://api.soniox.com",
+        "https://api.tavily.com",
+        "https://api.together.xyz",
+        "https://ar.wikipedia.org",
+        "https://commons.wikimedia.org",
+        "https://de.wikipedia.org",
+        "https://en.wikipedia.org",
+        "https://es.wikipedia.org",
+        "https://fal.run",
+        "https://fr.wikipedia.org",
+        "https://generativelanguage.googleapis.com",
+        "https://geocoding-api.open-meteo.com",
+        "https://google.serper.dev",
+        "https://he.wikipedia.org",
+        "https://hi.wikipedia.org",
+        "https://huggingface.co",
+        "https://it.wikipedia.org",
+        "https://ja.wikipedia.org",
+        "https://ko.wikipedia.org",
+        "https://learn.microsoft.com",
+        "https://mcp.context7.com",
+        "https://mcp.deepwiki.com",
+        "https://mcp.exa.ai",
+        "https://mcp.ferryhopper.com",
+        "https://mcp.trivago.com",
+        "https://nl.wikipedia.org",
+        "https://openrouter.ai",
+        "https://pl.wikipedia.org",
+        "https://pt.wikipedia.org",
+        "https://ru.wikipedia.org",
+        "https://sync.assemblyai.com",
+        "https://thumb.wikimedia.org",
+        "https://token.assemblyai.com",
+        "https://tr.wikipedia.org",
+        "https://uk.wikipedia.org",
+        "https://upload.wikimedia.org",
+        "https://zh.wikipedia.org",
+        "wss://api.deepgram.com",
+        "wss://api.elevenlabs.io",
+        "wss://api.openai.com",
+        "wss://generativelanguage.googleapis.com",
+        "wss://streaming.assemblyai.com",
+        "wss://stt-rt.soniox.com"
+      ]
+    },
+    {
+      "name": "g2-microphone",
+      "desc": "Hears your question while you hold the temple or the ring, or after a tap until you stop speaking. It is off at all other times."
+    },
+    {
+      "name": "phone-microphone",
+      "desc": "Hears your question through the phone instead, if you choose that in Settings, Voice."
+    },
+    {
+      "name": "camera",
+      "desc": "Takes a photo with the phone when you want to ask about something you see."
+    },
+    {
+      "name": "album",
+      "desc": "Lets you pick a photo from the phone to ask about it."
+    },
+    {
+      "name": "location",
+      "desc": "Tells the model where you are when you ask for something near you. Off until you turn it on in Settings, Tools."
+    }
+  ],
+  "supported_languages": [
+    "en",
+    "de",
+    "fr",
+    "es",
+    "it",
+    "zh",
+    "ja",
+    "ko"
+  ]
+}

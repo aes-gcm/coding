@@ -167,9 +167,9 @@ export class App implements Host {
   // ---- speaking -----------------------------------------------------------------------------------
 
   /** Throws with words when nobody can write it down. */
-  hear(tap: boolean, on: { change(): void; end(why: 'silence' | 'nothing' | 'mic'): void }): Listening {
+  hear(tap: boolean, on: { change(): void; end(why: 'silence' | 'nothing' | 'mic'): void }, sure = true): Listening {
     this.quiet();
-    const l = new Listening(this.mic, this.settings, tap);
+    const l = new Listening(this.mic, this.settings, tap, sure);
     [l.onChange, l.onEnd] = [() => { if (this.#listening === l) { this.live.words = l.words; on.change(); this.tell(); } }, on.end];
     this.#listening = l;
     if (!this.busy) this.live = { ...IDLE, phase: 'listening', chat: this.chat.id };

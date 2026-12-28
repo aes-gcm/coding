@@ -109,7 +109,7 @@ export class Phone {
   #composer(chat: string | null): HTMLElement {
     const { live, settings } = this.#host, busy = live.phase === 'thinking' || live.phase === 'answering', c = settings.chosen, can = !!(this.#draft.trim() || this.#photos.length);
     const send = () => {
-      if (!can) { if (busy) this.#host.stop(); return; }
+      if (!this.#draft.trim() && !this.#photos.length) { this.#host.stop(); return; }
       if (!this.#ready) { this.#push(this.#welcome()); return; }
       const [text, photos] = [this.#draft.trim(), this.#photos];
       [this.#draft, this.#photos] = ['', []];

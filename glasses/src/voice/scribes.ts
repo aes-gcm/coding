@@ -187,7 +187,7 @@ const LIVE: Partial<Record<VoiceId, (h: How) => Live>> = {
 
 // ---- one recording -----------------------------------------------------------------------------
 
-export interface Scribe { readonly name: string; readonly live: boolean; take(pcm: Uint8Array): void; /** `all`: the whole recording, for when the live way broke. */ finish(all: Uint8Array): Promise<string>; whole(all: Uint8Array): Promise<string>; cancel(): void }
+export interface Scribe { readonly name: string; readonly live: boolean; /** Makes the connection. What was heard before is not lost. */ begin(): void; take(pcm: Uint8Array): void; /** `all`: the whole recording, for when the live way broke. */ finish(all: Uint8Array): Promise<string>; whole(all: Uint8Array): Promise<string>; cancel(): void }
 
 /** Sound goes out in pieces of 100 ms; the last one is filled up with silence. */
 const PIECE = 3200, tidy = (s: string): string => s.replace(/\s+/g, ' ').trim();
@@ -198,7 +198,7 @@ export function scribe(s: Settings, onText: (words: string) => void): Scribe {
   const stop = new AbortController(), h: How = { key: keyOf(s, v.id), language: s.voice.language.slice(0, 2), words: fitWords(s.voice.words, v.id === 'groq' ? 40 : 100), signal: stop.signal };
   const live = LIVE[v.id]?.(h);
   const whole = async (all: Uint8Array) => tidy(await WHOLE[v.id](all, { ...h, signal: new AbortController().signal }));
-  if (!live) return { name: v.name, live: false, take() {}, finish: async (all) => tidy(await WHOLE[v.id](all, h)), whole, cancel: () => stop.abort() };
+  if (!live) return { name: v.name, live: false, begin() {}, take() {}, finish: async (all) => tidy(await WHOLE[v.id](all, h)), whole, cancel: () => stop.abort() };
 
   let ws: WebSocket | null = null, open = false, broken = false, ending = false, done = false, sure = '', now = '', held: Uint8Array[] = [], size = 0;
   let wake: () => void = () => {};
@@ -212,7 +212,8 @@ export function scribe(s: Settings, onText: (words: string) => void): Scribe {
     [held, size] = [b.length ? [b] : [], b.length];
   };
   const start = () => { open = true; if (v.id === 'google') ws!.send(JSON.stringify({ realtimeInput: { activityStart: {} } })); flush(); wake(); };
-  void live.open(h).then((s) => {
+  let begun = false;
+  const begin = () => { if (begun) return; begun = true; void live.open(h).then((s) => {
     if (stop.signal.aborted) { s.close(); return; }
     ws = s;
     s.binaryType = 'arraybuffer';
@@ -232,13 +233,14 @@ export function scribe(s: Settings, onText: (words: string) => void): Scribe {
     };
     s.onclose = () => { if (!done) broken = true; wake(); };
     s.onerror = () => { broken = true; wake(); };
-  }, () => { broken = true; wake(); });
+  }, () => { broken = true; wake(); }); };
 
   return {
-    name: v.name, live: true, whole,
+    name: v.name, live: true, whole, begin,
     take(pcm) { held.push(pcm); size += pcm.length; if (!broken) flush(); else [held, size] = [[], 0]; },
     async finish(all) {
       ending = true;
+      begin();
       const until = (f: () => boolean, ms: number) => new Promise<void>((ok) => { const timer = setTimeout(ok, ms); wake = () => { if (f()) { clearTimeout(timer); ok(); } }; wake(); });
       // A connection that is still being made gets a moment.
       await until(() => open || broken, 2500);

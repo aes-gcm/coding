@@ -48,12 +48,15 @@ export class Listening {
   onEnd: (why: 'silence' | 'nothing' | 'mic') => void = () => {};
   onChange: () => void = () => {};
 
-  constructor(mic: Microphone, s: Settings, tap: boolean) {
+  /** `sure`: it is no tap that can still turn out to be something else. */
+  constructor(mic: Microphone, s: Settings, tap: boolean, sure = true) {
     [this.#mic, this.#s, this.tap] = [mic, s, tap];
     this.#scribe = scribe(s, (w) => { this.words = w; this.onChange(); });
+    if (sure) this.#scribe.begin();
     void mic.start(s.voice.mic, (pcm) => this.#take(pcm));
     this.#watch = setInterval(() => this.#look(), 100) as unknown as number;
   }
+  sure(): void { this.#scribe.begin(); }
   get live(): boolean { return this.#scribe.live; }
   get seconds(): number { return this.#bytes / (RATE * 2); }
   #take(pcm: Uint8Array): void {

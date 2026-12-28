@@ -61,5 +61,5 @@ export async function browser() {
       close: () => call('Target.closeTarget', { targetId }),
     };
   }
-  return { page, close: async () => { ws.close(); const gone = new Promise((r) => child.once('exit', r)); child.removeAllListeners('exit'); child.kill(); await Promise.race([gone, new Promise((r) => setTimeout(r, 3000))]); rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } };
+  return { page, close: async () => { ws.close(); const gone = new Promise((r) => child.once('exit', r)); child.kill(); await Promise.race([gone, new Promise((r) => setTimeout(r, 3000))]); rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } };
 }
