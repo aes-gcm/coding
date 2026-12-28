@@ -8,7 +8,9 @@ import { readPng, writePng } from './png.mjs';
 import { services } from './services.mjs';
 
 const at = (p) => fileURLToPath(new URL(p, import.meta.url));
-export const allow = JSON.parse(readFileSync(at('../app.json'), 'utf8')).permissions.find((p) => p.name === 'network').whitelist;
+/** OWN=1: the package with addresses of one's own. */
+const DIST = process.env.OWN ? '../dist-own' : '../dist';
+export const allow = JSON.parse(readFileSync(at(process.env.OWN ? '../app.own.json' : '../app.json'), 'utf8')).permissions.find((p) => p.name === 'network').whitelist;
 export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Mono, 16 kHz: something like a voice for `voice` seconds, then the quiet of a room. */
@@ -21,8 +23,8 @@ export function sound(voice, quiet = 0) {
 }
 
 export async function stand() {
-  if (!existsSync(at('../dist/index.html'))) throw new Error('Build it first: npm run build');
-  const s = await services({ dist: at('../dist') }), b = await browser(), host = readFileSync(at('host.js'), 'utf8');
+  if (!existsSync(at(`${DIST}/index.html`))) throw new Error('Build it first: npm run build');
+  const s = await services({ dist: at(DIST) }), b = await browser(), host = readFileSync(at('host.js'), 'utf8');
   let count = 0;
   /** `kept`: what lies in the phone already. The same `name` finds what an earlier page has left. */
   async function open({ name = `p${++count}`, kept, slow = Number(process.env.SLOW ?? 0.15), lang = 'en-US', dark = false, ready = true, scale = 1 } = {}) {
