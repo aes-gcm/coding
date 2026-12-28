@@ -34,6 +34,8 @@ export class Glasses {
   #leaves = new Leaves(); #lights = new Map<string, Gray | null>(); #written = new Map<string, Gray[]>();
   #frame = 0; #timer = 0; #was = { busy: false, chat: '', entries: 0, typed: '' };
   #asked: unknown = null; #boards = 0;
+  /** The program was left. */
+  left = false;
 
   constructor(app: App, eyes: Eyes) {
     [this.#app, this.#eyes] = [app, eyes];
@@ -53,7 +55,7 @@ export class Glasses {
 
   #hand(h: Hand): void {
     const v = this.#view, app = this.#app;
-    if (h.kind === 'gone') { void app.leave(); clearInterval(this.#timer); return; }
+    if (h.kind === 'gone') { this.left = true; void app.leave(); clearInterval(this.#timer); return; }
     if (h.kind === 'over') { if (!h.on) this.draw(); return; }
     if (h.kind === 'menu') { this.#menu()[h.id - 1]?.run(); return; }
     if (app.question) { if (h.kind === 'row') app.answer(h.index); else if (h.kind === 'double') app.answer(-1); return; }

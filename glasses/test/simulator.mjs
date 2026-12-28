@@ -65,7 +65,8 @@ try {
   await still(); await save('1-start');
   s.heard = say.ask; await act('long_press'); await wait(700); await save('2-listening');
   await wait(1700); await save('3-words'); await act('long_press_release');
-  await wait(260); await save('4-thinking');
+  await wait(900); await save('4-thinking');
+  await wait(1000);
   await still(); await save('5-answer');
   await wait(700); await act('down'); await still(); await save('6-next');
   await act('double_click'); await wait(500);

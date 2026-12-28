@@ -2,12 +2,12 @@
 import type { Words } from './en.ts';
 export const ja: Words = {
   // on the glasses
-  holdAndSpeak: '押したまま話す', speak: '話してください', letGo: '離すと送信', tapToSend: 'タップで送信', writingDown: '文字にしています', heardNothing: '何も聞こえませんでした。もう一度試してください。',
+  holdAndSpeak: '押したまま話す', speak: '話してください', letGo: '離すと送信', tapToSend: 'タップで送信', writingDown: '文字にしています', heardNothing: '何も聞き取れませんでした。もう一度お試しください。',
   thinking: '考え中 {s}秒', searching: '検索中：{what}', reading: '{what}を読んでいます', drawing: '描いています', lookingAt: '画像を探しています', usingTool: '{what}を使用', mayUse: '{what}を使いますか？', stopped: '停止しました',
   setUpOnPhone: 'スマホのEvenアプリでcodingを開き、キーを追加してください。', tapAgain: 'タップで再試行',
   newChat: '新しいチャット', chats: 'チャット', model: 'モデル', writeSilently: '声を出さずに入力', picture: '画像', language: '言語', menu: 'メニュー', older: '以前のチャット', noChats: 'チャットはまだありません', back: '戻る',
   nextTitle: '次はどうしますか？', byVoice: '声で入力', allow: '許可', deny: '許可しない', always: '常に許可', onGlasses: 'リングで入力', onPhone: 'スマホで入力', typeOnPhone: 'スマホの入力欄に書いてください。',
-  otherWord: '別の候補', finishWord: '続きを補完', space: '空白', erase: '削除', send: '送信', digits: '数字', letters: '単語で入力', spell: '1文字ずつ入力', lookAtPhone: 'スマホを見てください。', or: 'または：{what}',
+  otherWord: '別の候補', finishWord: '続きを補完', space: '確定', erase: '削除', send: '送信', digits: '数字', letters: '単語で入力', spell: '1文字ずつ入力', lookAtPhone: 'スマホを見てください。', or: 'または：{what}',
   takePhoto: '写真を撮る', fromAlbum: 'アルバムから選ぶ', drawSomething: '描いてほしいものを話す', lastPicture: '最後の画像', whatIsThis: 'これは何ですか？',
   automatic: '自動',
 
@@ -29,7 +29,7 @@ export const ja: Words = {
   instructions: 'カスタム指示', instructionsAbout: 'どのモデルにも知っておいてほしいことや、答え方の希望を書きます。', instructionsNone: 'なし', phrases: '定型文', phrasesAbout: '声を出さずに送れる文です。グラスの「声を出さずに入力」に表示されます。1行に1つずつ入力します。', ideas: '次の質問を提案', ideasAbout: '回答のあとに、短い質問の候補を2、3個表示します。',
   languageAbout: 'グラスとこのページの言語です。回答は質問した言語で返ってきます。', likePhone: 'スマホと同じ', gestures: 'ジェスチャー', gesturesAbout: 'お使いのグラスで長押しに別の機能が割り当てられている場合は、タップで話し始め、もう一度タップで終えることもできます。長押しの機能はEvenアプリで決まります。',
   gestureHold: '長押し', gestureHoldDoes: '押したまま話す。離すと送信', gestureTap: 'タップ', gestureTapDoes: '話す。もう一度タップで送信。回答中は停止', gestureSwipe: 'スワイプ', gestureSwipeDoes: 'ページをめくる。最後のページの先で、次にすることを選ぶ', gestureDouble: 'ダブルタップ', gestureDoubleDoes: '戻る。最初の画面では終了', gestureMenu: 'タップしてから長押し', gestureMenuDoes: 'メニューを開く',
-  tilt: '顔の上げ下げでページをめくる', tiltAbout: '実験中の機能で、実際のグラスではまだ試していません。ふだんはオフをおすすめします。', privacy: 'プライバシー', privacyAbout: 'codingにはサーバーがありません。話した内容や書いた内容は、このスマホから選んだサービスへ直接送られます。チャットはこのスマホにだけ保存されます。', deleteAll: 'すべてのチャットを削除', deleteAllAsk: 'チャット{n}件をすべて完全に削除しますか？', version: 'バージョン',
+  tilt: '顔の上げ下げでページをめくる', tiltAbout: '実験中の機能で、実際のグラスではまだ試していません。ふだんはオフをおすすめします。', privacy: 'プライバシー', privacyAbout: 'codingにはサーバーがありません。話した内容や書いた内容は、選んだサービスへこのスマホから直接送られます。チャットはこのスマホにだけ保存されます。', deleteAll: 'すべてのチャットを削除', deleteAllAsk: 'チャット{n}件をすべて完全に削除しますか？', version: 'バージョン',
 
   // what goes wrong
   noNetwork: '接続がありません。質問は残っています。', badKey: '{name}がキーを受け付けませんでした。', noCredit: '{name}：残高がないか、リクエストが多すぎます。', notFound: '{name}にこのモデルはありません。', refused: '{name}がエラー{code}を返しました。', says: '詳細：{what}', emptyAnswer: '回答が空でした。', brokeOff: '回答が途中で切れました。', blocked: 'このネットワークでは{name}を使えません。別のサービスか、別のネットワークを選んでください。', noVoiceKey: '文字起こしができるサービスがまだありません。スマホの「設定」の「音声入力」でキーを追加してください。', noMic: 'マイクが起動しませんでした。Evenアプリにマイクの使用を許可してください。', tooLong: '時間がかかりすぎました。', notKept: 'スマホに保存できませんでした。空き容量を確認してください。', badServer: 'サーバーからMCPサーバーとしての応答がありませんでした。', noPlace: 'スマホから現在地を取得できませんでした。', unreachable: '{name}に接続できません。',

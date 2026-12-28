@@ -5,7 +5,7 @@ export interface Ready { id: string; name: string; address: string; about: Word;
 export const READY: readonly Ready[] = [
   { id: 'exa', name: 'Exa', address: 'https://mcp.exa.ai/mcp', about: 'aboutExa' },
   { id: 'trivago', name: 'trivago', address: 'https://mcp.trivago.com/mcp', about: 'aboutTrivago' },
-  { id: 'ferryhopper', name: 'Ferryhopper', address: 'https://mcp.ferryhopper.com/mcp', about: 'aboutFerryhopper', not: /book/i },
+  { id: 'ferryhopper', name: 'Ferryhopper', address: 'https://mcp.ferryhopper.com/mcp', about: 'aboutFerryhopper', not: /book|quote/i },
   { id: 'deepwiki', name: 'DeepWiki', address: 'https://mcp.deepwiki.com/mcp', about: 'aboutDeepwiki' },
   { id: 'context7', name: 'Context7', address: 'https://mcp.context7.com/mcp', about: 'aboutContext7' },
   { id: 'mslearn', name: 'Microsoft Learn', address: 'https://learn.microsoft.com/api/mcp', about: 'aboutMslearn' },

@@ -67,7 +67,7 @@
     },
     {
       "name": "g2-microphone",
-      "desc": "Hears your question while you hold the temple or the ring, or after a tap until you stop speaking. It is off at all other times."
+      "desc": "Hears your question while you hold the temple or the ring, or after a tap until you stop speaking. Also when you try your voice in the settings. It is off at all other times."
     },
     {
       "name": "phone-microphone",

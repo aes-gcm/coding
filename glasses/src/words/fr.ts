@@ -2,8 +2,8 @@
 import type { Words } from './en.ts';
 export const fr: Words = {
   // on the glasses
-  holdAndSpeak: 'Maintenez appuyé et parlez', speak: 'Parlez', letGo: 'Relâchez pour envoyer', tapToSend: 'Touchez pour envoyer', writingDown: 'Transcription en cours', heardNothing: 'Rien entendu. Réessayez.',
-  thinking: 'Réflexion : {s} s', searching: 'Recherche : {what}', reading: 'Lecture de {what}', drawing: 'Dessin en cours', lookingAt: 'Recherche d’une image', usingTool: 'Utilisation de {what}', mayUse: 'Utiliser {what} ?', stopped: 'Arrêté',
+  holdAndSpeak: 'Maintenez appuyé et parlez', speak: 'Parlez', letGo: 'Relâchez pour envoyer', tapToSend: 'Touchez pour envoyer', writingDown: 'Transcription en cours', heardNothing: 'Aucune parole détectée. Réessayez.',
+  thinking: 'Réflexion : {s} s', searching: 'Recherche : {what}', reading: 'Lecture de {what}', drawing: 'Dessin en cours', lookingAt: 'Recherche d’une image', usingTool: 'Utilisation de {what}', mayUse: 'Utiliser {what} ?', stopped: 'Arrêté',
   setUpOnPhone: 'Ouvrez coding dans l’app Even sur votre téléphone et ajoutez une clé.', tapAgain: 'Touchez pour réessayer',
   newChat: 'Nouvelle discussion', chats: 'Discussions', model: 'Modèle', writeSilently: 'Écrire en silence', picture: 'Image', language: 'Langue', menu: 'Menu', older: 'Plus anciennes', noChats: 'Aucune discussion pour l’instant', back: 'Retour',
   nextTitle: 'Et maintenant ?', byVoice: 'Parler', allow: 'Autoriser', deny: 'Ne pas autoriser', always: 'Toujours autoriser', onGlasses: 'Écrire avec la bague', onPhone: 'Écrire sur le téléphone', typeOnPhone: 'Écrivez dans le champ de texte sur votre téléphone.',

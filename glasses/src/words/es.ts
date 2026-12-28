@@ -2,7 +2,7 @@
 import type { Words } from './en.ts';
 export const es: Words = {
   // on the glasses
-  holdAndSpeak: 'Mantén pulsado y habla', speak: 'Habla', letGo: 'Suelta para enviar', tapToSend: 'Toca para enviar', writingDown: 'Transcribiendo', heardNothing: 'No se ha oído nada. Inténtalo otra vez.',
+  holdAndSpeak: 'Mantén pulsado y habla', speak: 'Habla', letGo: 'Suelta para enviar', tapToSend: 'Toca para enviar', writingDown: 'Transcribiendo', heardNothing: 'No se oyó nada. Inténtalo de nuevo.',
   thinking: 'Pensando {s} s', searching: 'Buscando: {what}', reading: 'Leyendo {what}', drawing: 'Dibujando', lookingAt: 'Buscando una imagen', usingTool: 'Usando {what}', mayUse: '¿Usar {what}?', stopped: 'Detenido',
   setUpOnPhone: 'Abre coding en la app Even de tu teléfono y añade una clave.', tapAgain: 'Toca para reintentar',
   newChat: 'Nuevo chat', chats: 'Chats', model: 'Modelo', writeSilently: 'Escribir en silencio', picture: 'Imagen', language: 'Idioma', menu: 'Menú', older: 'Anteriores', noChats: 'Aún no hay chats', back: 'Atrás',

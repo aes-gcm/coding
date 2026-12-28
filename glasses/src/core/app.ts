@@ -108,7 +108,7 @@ export class App implements Host {
   again(chat: string): void { void this.open(chat).then((ok) => { if (!ok || this.busy) return; while (this.chat.entries.length && this.chat.entries[this.chat.entries.length - 1].who === 'model') this.chat.entries.pop(); if (this.chat.entries.length) void this.#answer(); }); }
 
   async #answer(): Promise<void> {
-    const chat = this.chat, run = (this.#run = new AbortController());
+    const chat = this.chat, run = (this.#run = new AbortController()), asked = chat.entries[chat.entries.length - 1];
     chat.at = Date.now();
     this.#since = Date.now();
     this.live = { ...IDLE, phase: 'thinking', chat: chat.id };
@@ -123,7 +123,9 @@ export class App implements Host {
       where: () => this.where(),
     });
     // It was stopped before it had said anything: then nothing of it stays.
-    if (!(said.stopped && !said.text && !said.pictures?.length && !said.number)) chat.entries.push(said);
+    // Otherwise it stands behind its own question, even if the next one has been asked meanwhile.
+    const at = chat.entries.indexOf(asked);
+    if (at >= 0 && !(said.stopped && !said.text && !said.pictures?.length && !said.number)) chat.entries.splice(at + 1, 0, said);
     chat.at = Date.now();
     if (this.#run === run) { this.#run = null; this.live = { ...IDLE }; this.question = null; }
     if (this.chats.list.some((l) => l.id === chat.id)) await this.chats.save(chat);

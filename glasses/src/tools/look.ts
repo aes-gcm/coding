@@ -28,11 +28,13 @@ export async function wikipedia(query: string, language: string, signal?: AbortS
 
 export interface Photo extends Ready { from: string }
 export async function photo(query: string, signal?: AbortSignal): Promise<Photo | null> {
-  // First what Wikipedia shows at the top of the article: it is chosen by people. Then everything that Commons has.
-  const tries: (() => Promise<Json[]>)[] = [
-    async () => pages(await wiki(WIKIS.en, { action: 'query', generator: 'search', gsrsearch: query, gsrlimit: 3, prop: 'pageimages', piprop: 'thumbnail', pithumbsize: 960, pilicense: 'any' }, signal)).slice(0, 2).filter((p) => p.thumbnail).map((p) => ({ url: p.thumbnail.source, from: `Wikipedia: ${p.title}` })),
-    async () => pages(await wiki(A.commons, { action: 'query', generator: 'search', gsrsearch: `${query} filetype:bitmap`, gsrnamespace: 6, gsrlimit: 6, prop: 'imageinfo', iiprop: 'url|size|mime', iiurlwidth: 960 }, signal)).map((p) => ({ i: p.imageinfo?.[0], title: p.title })).filter((p) => p.i?.thumburl && /jpeg|png|webp/.test(p.i.mime) && p.i.width >= 500).map((p) => ({ url: p.i.thumburl, from: `Wikimedia Commons: ${String(p.title).replace(/^File:|\.\w+$/g, '')}` })),
-  ];
+  const top = { prop: 'pageimages', piprop: 'thumbnail', pithumbsize: 960, pilicense: 'any' }, found = (j: Json) => pages(j).slice(0, 2).filter((p) => p.thumbnail).map((p) => ({ url: p.thumbnail.source, from: `Wikipedia: ${p.title}` }));
+  // The picture at the top of the article with this name was chosen by people. Then what a search finds: in Wikipedia for a thing,
+  // in Commons, where every photo has a description, for more than that ("the Eiffel Tower at night").
+  const exact = async () => found(await wiki(WIKIS.en, { action: 'query', titles: query, redirects: 1, ...top }, signal));
+  const article = async () => found(await wiki(WIKIS.en, { action: 'query', generator: 'search', gsrsearch: query, gsrlimit: 3, ...top }, signal));
+  const commons = async () => pages(await wiki(A.commons, { action: 'query', generator: 'search', gsrsearch: `${query} filetype:bitmap`, gsrnamespace: 6, gsrlimit: 6, prop: 'imageinfo', iiprop: 'url|size|mime', iiurlwidth: 960 }, signal)).map((p) => ({ i: p.imageinfo?.[0], title: p.title })).filter((p) => p.i?.thumburl && /jpeg|png|webp/.test(p.i.mime) && p.i.width >= 500).map((p) => ({ url: p.i.thumburl, from: `Wikimedia Commons: ${String(p.title).replace(/^File:|\.\w+$/g, '')}` }));
+  const tries: (() => Promise<Json[]>)[] = [exact, ...(query.trim().split(/\s+/).length > 3 ? [commons, article] : [article, commons])];
   for (const f of tries) for (const p of await f().catch((e) => { if (signal?.aborted) throw e; return [] as Json[]; })) {
     if (!p.url.startsWith(`${A.pictures}/`) && !p.url.startsWith(`${A.thumbs}/`)) continue;
     try { return { ...(await smaller(await dataUrl(await (await send({ name: 'Wikimedia', url: p.url, signal, wait: 20_000 })).blob()))), from: p.from }; } catch (e) { if (signal?.aborted) throw e; }

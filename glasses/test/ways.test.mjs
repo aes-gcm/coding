@@ -64,6 +64,20 @@ test('no network: the question is kept', async () => {
   await g.close();
 });
 
+test('the next question while it still answers: each answer stands behind its own question', async () => {
+  const g = await st.open({ name: 'order', kept: { settings: setUp() } });
+  const say = (q) => g.run((q) => { const f = document.querySelector('.composer textarea'); f.value = q; f.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('.composer .send').click(); }, q);
+  await say('slow and long');
+  await g.shows(/Sentence number 1 says/, 9000);
+  await say('and now this');
+  await g.shows(/You asked: and now this/);
+  await wait(500);
+  const chat = await g.run(() => Object.entries(localStorage).filter(([k]) => k.startsWith('order/coding.chat.')).map(([, v]) => JSON.parse(v).entries.map((e) => `${e.who} ${e.text.slice(0, 12)}`)));
+  assert.deepEqual(chat, [['user slow and lon', 'model Sentence num', 'user and now this', 'model You asked: a']]);
+  await g.clean();
+  await g.close();
+});
+
 test('slow and long: a tap stops it, what was said stays', async () => {
   const g = await st.open({ kept: { settings: setUp() }, slow: 1 });
   await g.ask('slow and long');

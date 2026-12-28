@@ -3,7 +3,7 @@ import type { Words } from './en.ts';
 export const ko: Words = {
   // on the glasses
   holdAndSpeak: '누른 채로 말하기', speak: '말씀하세요', letGo: '손을 떼면 보내요', tapToSend: '탭하면 보내요', writingDown: '글로 옮기는 중', heardNothing: '아무 소리도 들리지 않았어요. 다시 시도해 주세요.',
-  thinking: '{s}초째 생각 중', searching: '검색 중: {what}', reading: '{what} 읽는 중', drawing: '그리는 중', lookingAt: '사진 찾는 중', usingTool: '{what} 사용', mayUse: '{what} 사용할까요?', stopped: '중지됨',
+  thinking: '{s}초째 생각 중', searching: '검색 중: {what}', reading: '{what} 읽는 중', drawing: '그리는 중', lookingAt: '사진 찾는 중', usingTool: '{what} 사용', mayUse: '{what} 사용을 허용할까요?', stopped: '중지됨',
   setUpOnPhone: '휴대폰의 Even 앱에서 coding을 열고 키를 추가해 주세요.', tapAgain: '탭해서 다시 시도',
   newChat: '새 대화', chats: '대화', model: '모델', writeSilently: '소리 없이 입력', picture: '이미지', language: '언어', menu: '메뉴', older: '이전 대화', noChats: '아직 대화가 없어요', back: '뒤로',
   nextTitle: '이제 뭘 할까요?', byVoice: '말로 입력', allow: '허용', deny: '허용 안 함', always: '항상 허용', onGlasses: '링으로 입력', onPhone: '휴대폰으로 입력', typeOnPhone: '휴대폰의 입력란에 써 주세요.',
@@ -29,7 +29,7 @@ export const ko: Words = {
   instructions: '맞춤 지침', instructionsAbout: '모든 모델이 알아 둘 내용이나 원하는 답변 방식을 써 주세요.', instructionsNone: '없음', phrases: '자주 쓰는 문구', phrasesAbout: '말하지 않고 보낼 수 있는 문구예요. 안경의 ‘소리 없이 입력’에 나와요. 한 줄에 하나씩 써 주세요.', ideas: '다음 질문 추천', ideasAbout: '답변이 끝나면 골라서 물어볼 짧은 질문을 두세 개 보여 줘요.',
   languageAbout: '안경과 이 페이지의 언어예요. 답변은 질문한 언어로 나와요.', likePhone: '휴대폰 설정과 같게', gestures: '제스처', gesturesAbout: '안경에서 길게 누르기가 다른 기능으로 쓰인다면, 탭해서 말하기를 시작하고 다시 탭해서 끝낼 수도 있어요. 길게 누르기의 기능은 Even 앱에서 정해요.',
   gestureHold: '길게 누르기', gestureHoldDoes: '누른 채로 말하기. 손을 떼면 보내요', gestureTap: '탭', gestureTapDoes: '말하기. 다시 탭하면 보내요. 답변 중에는 중지', gestureSwipe: '스와이프', gestureSwipeDoes: '페이지 넘기기. 마지막 페이지 다음에는 할 일 고르기', gestureDouble: '두 번 탭', gestureDoubleDoes: '뒤로. 첫 화면에서는 나가기', gestureMenu: '탭한 다음 길게 누르기', gestureMenuDoes: '메뉴 열기',
-  tilt: '고개를 들거나 숙여 페이지 넘기기', tiltAbout: '실험 기능이에요. 실제 안경에서는 아직 써 본 적이 없으니 웬만하면 꺼 두세요.', privacy: '개인정보 보호', privacyAbout: 'coding에는 서버가 없어요. 말하고 쓴 내용은 이 휴대폰에서 선택한 서비스로 바로 가요. 대화는 이 휴대폰에만 남아요.', deleteAll: '모든 대화 삭제', deleteAllAsk: '대화 {n}개를 모두 완전히 삭제할까요?', version: '버전',
+  tilt: '고개를 들거나 숙여 페이지 넘기기', tiltAbout: '실험 기능이에요. 실제 안경에서는 아직 써 본 적이 없으니 웬만하면 꺼 두세요.', privacy: '개인정보 보호', privacyAbout: 'coding에는 서버가 없어요. 말하고 쓴 내용은 선택한 서비스로 이 휴대폰에서 바로 전송돼요. 대화는 이 휴대폰에만 남아요.', deleteAll: '모든 대화 삭제', deleteAllAsk: '대화 {n}개를 모두 완전히 삭제할까요?', version: '버전',
 
   // what goes wrong
   noNetwork: '인터넷에 연결되어 있지 않아요. 질문은 남아 있어요.', badKey: '{name}에서 키가 거부됐어요.', noCredit: '{name}: 크레딧이 없거나 요청이 너무 많아요.', notFound: '{name}에는 이 모델이 없어요.', refused: '{name}에서 오류가 났어요({code}).', says: '오류 내용: {what}', emptyAnswer: '답변이 비어 있어요.', brokeOff: '답변이 중간에 끊겼어요.', blocked: '이 네트워크에서는 {name} 서비스를 쓸 수 없어요. 다른 서비스나 다른 네트워크를 써 보세요.', noVoiceKey: '아직 받아쓰기를 할 수 있는 서비스가 없어요. 휴대폰의 설정 > 음성 입력에서 키를 추가해 주세요.', noMic: '마이크가 켜지지 않았어요. Even 앱에 마이크를 허용해 주세요.', tooLong: '시간이 너무 오래 걸렸어요.', notKept: '휴대폰에 저장하지 못했어요. 저장 공간이 부족한지 확인해 보세요.', badServer: '서버가 MCP 서버로 응답하지 않았어요.', noPlace: '휴대폰에서 위치를 가져오지 못했어요.', unreachable: '{name}에 연결할 수 없어요.',

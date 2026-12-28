@@ -14,7 +14,7 @@ export const LONG = Array.from({ length: 60 }, (_, i) => `Sentence number ${i + 
 function plan(q, got, tools, answers) {
   // What the pictures for the store say.
   const mine = Object.entries(answers ?? {}).find(([k]) => q.startsWith(k))?.[1];
-  if (mine) return mine.length > 1 ? [mine[got.length ? 1 : 0]] : mine;
+  if (mine) return mine.some((x) => x.call) ? [mine[got.length ? 1 : 0]] : mine;
   const has = (n) => tools.includes(n), call = (name, input) => ({ call: { name, input } }), w = q.toLowerCase();
   if (got.length) {
     if (/twice/.test(w) && got.length < 2) return [{ text: 'First one. ' }, call('wikipedia', { query: 'second' })];

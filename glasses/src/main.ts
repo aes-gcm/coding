@@ -20,6 +20,8 @@ async function begin(): Promise<void> {
   eyes.onChange = () => { app.screen.page = eyes.page; phone.draw(); };
   store.onLost = () => phone.say(t('notKept'));
   bridge.onEvenHubEvent((e) => glasses.event(e));
+  // Opened again while the old page is still there: from the start.
+  bridge.onLaunchSource(() => { if (glasses.left) location.reload(); });
   glasses.draw();
 
   const see = (connected: boolean) => { const was = app.screen.connected; app.screen.connected = connected; if (connected && !was) eyes.forget(); if (!connected && was) app.quiet(); app.tell(); };

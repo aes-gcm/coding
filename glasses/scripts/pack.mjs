@@ -22,7 +22,7 @@ console.log(run('scripts/addresses.mjs', manifest, dist));
 const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
 // Things that look like a key have no place in a package that everybody can open.
 for (const f of walk(join(root, dist))) for (const m of readFileSync(f, 'latin1').matchAll(/\b(sk-[A-Za-z0-9_-]{16,}|AIza[\w-]{20,}|gsk_\w{16,}|xai-\w{16,}|ghp_\w{20,})\b/g)) throw new Error(`This looks like a key, in ${f}: ${m[0].slice(0, 6)}…`);
-console.log(run('node_modules/@evenrealities/evenhub-cli/main.js', 'pack', manifest, dist, '--sdk-ver', sdk, '-o', file).split('\n').pop());
+console.log(run('node_modules/@evenrealities/evenhub-cli/main.js', 'pack', manifest, dist, '--sdk-ver', sdk, '-o', file).split('\n').filter((l) => /min_app_version|WARN/.test(l)).join('\n').trim());
 console.log(`${file}: ${(statSync(join(root, file)).size / 1e6).toFixed(2)} MB`);
 
 if (shop) {
@@ -42,6 +42,6 @@ if (shop) {
     writeFileSync(join(shop, 'texts', `${l}.txt`), `NAME\ncoding\n\nTAGLINE (${n(j.tagline)} of 50)\n${j.tagline}\n\nDESCRIPTION (${n(j.description)} of 2000)\n${j.description}\n\nWHAT IS NEW (${n(j.news)} of 500)\n${j.news}\n\nWHY EACH PERMISSION\n${Object.entries(j.permissions).map(([k, v]) => `${k}: ${v}`).join('\n')}\n`);
   }
   const shots = join(root, 'test/out/simulator');
-  if (existsSync(shots)) { mkdirSync(join(shop, 'pictures'), { recursive: true }); for (const f of readdirSync(shots).filter((x) => /^\d+-[a-z]+\.png$/.test(x) && !/^15/.test(x))) copyFileSync(join(shots, f), join(shop, 'pictures', f)); }
+  if (existsSync(shots)) { mkdirSync(join(shop, 'pictures'), { recursive: true }); for (const f of readdirSync(shots).filter((x) => /^\d+-[a-z]+\.png$/.test(x) && !/^1[45]-/.test(x))) copyFileSync(join(shots, f), join(shop, 'pictures', f)); }
   console.log(`everything for the store: ${shop}`);
 }

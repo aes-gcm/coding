@@ -3,18 +3,18 @@ import type { Words } from './en.ts';
 export const zh: Words = {
   // on the glasses
   holdAndSpeak: '按住说话', speak: '请说话', letGo: '松开发送', tapToSend: '轻点发送', writingDown: '正在转成文字', heardNothing: '没有听到声音。请再试一次。',
-  thinking: '思考中 {s} 秒', searching: '正在搜索：{what}', reading: '正在阅读 {what}', drawing: '正在画图', lookingAt: '正在找图片', usingTool: '使用 {what}', mayUse: '要使用{what}吗？', stopped: '已停止',
+  thinking: '思考中 {s} 秒', searching: '正在搜索：{what}', reading: '正在阅读 {what}', drawing: '正在画图', lookingAt: '正在找图片', usingTool: '使用 {what}', mayUse: '要使用 {what} 吗？', stopped: '已停止',
   setUpOnPhone: '请在手机的 Even App 里打开 coding，添加一个密钥。', tapAgain: '轻点重试',
   newChat: '新对话', chats: '对话', model: '模型', writeSilently: '无声输入', picture: '图片', language: '语言', menu: '菜单', older: '更早的对话', noChats: '还没有对话', back: '返回',
   nextTitle: '接下来做什么？', byVoice: '语音提问', allow: '允许', deny: '不允许', always: '始终允许', onGlasses: '用戒指输入', onPhone: '用手机输入', typeOnPhone: '请在手机的输入框里打字。',
-  otherWord: '换一个词', finishWord: '补全词语', space: '空格', erase: '删除', send: '发送', digits: '数字', letters: '按词输入', spell: '逐个字母输入', lookAtPhone: '请看手机。', or: '或：{what}',
+  otherWord: '换一个词', finishWord: '补全词语', space: '确认', erase: '删除', send: '发送', digits: '数字', letters: '按词输入', spell: '逐个字母输入', lookAtPhone: '请看手机。', or: '或：{what}',
   takePhoto: '拍照', fromAlbum: '从相册选择', drawSomething: '说出想画的内容', lastPicture: '最近一张图片', whatIsThis: '这是什么？',
   automatic: '自动',
 
   // the phone: chats
   message: '输入消息', today: '今天', yesterday: '昨天', lastWeek: '过去 7 天', onGlassesNow: '眼镜当前画面', glassesOff: '眼镜未连接', noChatsYet: '按住镜腿或戒指说话，也可以在下方打字。',
   settings: '设置', close: '关闭', deleteChat: '删除对话', deleteChatAsk: '永久删除“{name}”？', cancel: '取消', thoughtFor: '思考了 {s} 秒', thought: '思考过程', copy: '复制', copied: '已复制', tryAgain: '重试', stop: '停止', sources: '来源',
-  effort: '思考程度', effortOff: '不思考', off: '关', effortLow: '较少', effortMedium: '中等', effortHigh: '较多', noModel: '选择模型',
+  effort: '思考程度', effortOff: '不思考', off: '关闭', effortLow: '较少', effortMedium: '中等', effortHigh: '较多', noModel: '选择模型',
 
   // the phone: the first minute
   welcome: '和任意模型对话', welcomeAbout: '用你自己的密钥。对着眼镜说话，答案就显示在眼前。', chooseService: '你有哪家的密钥？', doesAll: '回答问题、语音转文字、生成图片', doesHear: '回答问题、语音转文字', doesDraw: '回答问题、生成图片', doesAnswer: '回答问题',
