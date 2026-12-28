@@ -61,4 +61,4 @@ export { realFont };
 
 export const KEYS = { openai: 'sk-made-up-openai-key-a1b2', anthropic: 'made-up-anthropic-key-77qz', google: 'made-up-google-key-41fd', groq: 'made-up-groq-key-9c3e' };
 /** Settings with one service that answers. */
-export const setUp = (service = 'openai', model = 'gpt-6.1-terra', more = {}) => ({ v: 1, services: [{ id: service, key: KEYS[service] ?? `made-up-${service}-key`, models: [model], own: [] }], chosen: { service, model }, keys: {}, ...more });
+export const setUp = (service = 'openai', model = 'gpt-6.1-terra', more = {}) => ({ v: 1, services: [{ id: service, key: KEYS[service] ?? `made-up-${service}-key`, models: [model], own: [] }], chosen: { service, model }, keys: ['openai', 'google', 'groq', 'mistral'].includes(service) ? {} : { groq: KEYS.groq }, ...more });

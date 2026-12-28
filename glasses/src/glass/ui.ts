@@ -88,7 +88,7 @@ export class Glasses {
     switch (v.kind) {
       case 'home': return this.#leave();
       case 'listen': app.quiet(); return this.#go(v.back);
-      case 'chat': if (app.busy) { app.stop(); return; } app.fresh(); return this.#go({ kind: 'home' });
+      case 'chat': app.fresh(); return this.#go({ kind: 'home' });
       default: return this.#go(v.back);
     }
   }

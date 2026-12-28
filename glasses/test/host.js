@@ -32,7 +32,7 @@
     async textContainerUpgrade(d) { await wait(83 * slow); const x = H.page?.text.find((y) => y.containerID === d.containerID && y.containerName === d.containerName); if (!x) { bad(`no text ${d.containerName}`); return false; } if (d.content.length > 2000 || bytes(d.content) > 999) bad(`a text of ${bytes(d.content)} bytes`); x.content = d.content; if (d.textColor !== undefined) x.textColor = d.textColor; return true; },
     async updateImageRawData(d) { if (H.sending) bad('two pictures at once'); H.sending = true; const x = H.page?.image.find((y) => y.containerID === d.containerID && y.containerName === d.containerName); await wait((104 + ((x?.width ?? 0) * (x?.height ?? 0)) / 2 * 0.0039) * slow); H.sending = false; if (!x) { bad(`no picture ${d.containerName}`); return 'imageException'; } x.data = d.imageData; return 'success'; },
     async audioControl(d) { await wait(60 * slow); if (d.isOpen && d.source !== 'phone' && !H.page) return false; H.mic = d.isOpen ? d.source : null; return true; },
-    async imuControl(d) { H.imu = d.isOpen ? d.reportFrq : null; return true; },
+    async imuControl(d) { H.imuSaid = d; H.imu = (d.isOpen ?? d.iMUReportEn) ? d.reportFrq ?? 100 : null; return true; },
     async shutDownPageContainer(d) { if (d.exitMode !== 1) bad(`leaves with ${d.exitMode}`); H.exit = true; event('sysEvent', { eventType: 4 }); return true; },
     async setLocalStorage(d) { await wait(4); if (!H.keep) return false; if (d.value) localStorage.setItem(`${name}/${d.key}`, d.value); else localStorage.removeItem(`${name}/${d.key}`); return true; },
     async getLocalStorage(d) { await wait(2); return localStorage.getItem(`${name}/${d.key}`) ?? ''; },

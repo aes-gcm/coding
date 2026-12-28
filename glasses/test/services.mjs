@@ -96,7 +96,7 @@ export async function services({ dist, heard = 'What is the weather in Rome' }) 
         if (/break/.test(w) && ++n > 6) { r.destroy(); return; }
         if (r.destroyed) return;
         r.write(typeof e === 'string' ? `data: ${e}\n\n` : `${way === 'anthropic' || way === 'responses' ? `event: ${e.type}\n` : ''}data: ${JSON.stringify(e)}\n\n`);
-        if (/slow/.test(w)) await wait(120); else if (S.slow) await wait(S.slow);
+        if (/slow/.test(w)) await wait(30); else if (S.slow) await wait(S.slow);
       }
       return r.end();
     }
