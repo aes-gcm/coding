@@ -2,7 +2,7 @@
   "package_id": "io.github.aesgcm.coding",
   "edition": "202601",
   "name": "coding",
-  "version": "0.1.1",
+  "version": "0.3.0",
   "min_sdk_version": "0.0.16",
   "entrypoint": "index.html",
   "permissions": [
@@ -68,7 +68,7 @@
     },
     {
       "name": "g2-microphone",
-      "desc": "Hears your question while you hold the temple or the ring, or after a tap until you stop speaking. Also when you try your voice in the settings. It is off at all other times."
+      "desc": "Hears your question while you hold the temple or the ring, or after a tap until you stop speaking. Also while the prompter runs, which you start, and when you try your voice in the settings. It is off at all other times."
     },
     {
       "name": "phone-microphone",

@@ -18,7 +18,7 @@ export interface Around extends Omit<Room, 'said' | 'settings' | 'doing'> {
 export function system(s: Settings, kit: Pick<Kitbag, 'offers' | 'search'>, now = new Date()): string {
   const has = (n: string) => kit.offers.some((o) => o.name === n), zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return [
-    'You are coding, an assistant on smart glasses. The user mostly speaks; what they said was written down by a machine, so read odd words by their sound. Your answer is read on a small screen with one colour: 8 lines of about 45 characters.',
+    'You are coding, an assistant on smart glasses. The user mostly speaks; what they said was written down by a machine, so read odd words by their sound. Your answer is read on a small screen with one colour: 10 lines of about 50 characters.',
     'Answer in the language of the question. Begin with the answer itself, and be brief: one to four short sentences, unless more is asked for. Plain text: no Markdown, no headings, no tables, no emoji. A short list may have lines that begin with "- ".',
     kit.offers.length ? `Use your tools by yourself when they help${has('draw') ? '; you can draw and show pictures, so do that when a look says more than words' : ''}. Say nothing about them.` : '',
     s.ideas ? 'End with one last line like [[…|…|…]]: two or three questions that the user may want to ask next, in their words, at most 5 words each. Leave it out when nothing fits.' : '',

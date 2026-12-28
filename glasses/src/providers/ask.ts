@@ -23,6 +23,7 @@ export interface Question {
   service: Known; key: string; model: string; system: string; turns: Turn[]; goes: Go[]; tools: Offer[]; effort: Effort;
   /** With the service's own search. */ search: boolean;
   /** Servers that the service calls itself. */ servers: McpServer[]; /** Ask before their tools change something. */ careful: boolean;
+  /** The system prompt comes again and again: let the service keep it. */ stable?: boolean;
   signal?: AbortSignal;
 }
 /** How a service wants to be asked. What it refuses is left out the next time. */

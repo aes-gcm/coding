@@ -37,7 +37,7 @@ describe('languages', { concurrency: 5 }, () => { for (const { id } of LANGUAGES
   await look(g, 'what next');
   // The system's menu holds the same entries as ours: silent is the third, pictures the fourth.
   const menu = (await g.words()).menu;
-  assert.equal(menu.length, 6);
+  assert.equal(menu.length, 7);
   for (const i of [2, 3]) { await g.system(menu[i]); await wait(80); await look(g, menu[i]); }
   await g.system(menu[2]);
   await wait(450);
@@ -62,6 +62,6 @@ describe('languages', { concurrency: 5 }, () => { for (const { id } of LANGUAGES
     return bad;
   });
   assert.deepEqual(cut, []);
-  if (id !== 'en') { const w = await g.run(() => document.body.textContent); assert.doesNotMatch(w, /How much it thinks|Hold and speak|On the glasses now|Suggest what/); }
+  if (id !== 'en') { const w = await g.run(() => document.body.textContent); assert.doesNotMatch(w, /How much it thinks|Hold and speak|Tap to speak|On the glasses now|Suggest what/); }
   await g.close();
 }); });

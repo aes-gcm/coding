@@ -82,7 +82,7 @@ test('slow and long: a tap stops it, what was said stays', async () => {
   const g = await st.open({ kept: { settings: setUp() }, slow: 1 });
   await g.ask('slow and long');
   await g.shows(/Sentence number 1 says something/, 9000);
-  await wait(300);
+  await wait(700);
   await g.act('tap');
   await g.until(() => !document.querySelector('.composer .send u'), 3000);
   await g.shows(/Sentence number 1/);

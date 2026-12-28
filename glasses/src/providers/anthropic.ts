@@ -19,7 +19,7 @@ export const anthropic: Talker = {
       messages.push({ role: 'assistant', content: g.raw });
       if (g.calls.length) messages.push({ role: 'user', content: g.calls.map((c) => ({ type: 'tool_result', tool_use_id: c.id, content: c.output || '-', ...(c.failed ? { is_error: true } : {}) })) });
     }
-    const body: Json = { model: q.model, stream: true, max_tokens: 16000, system: q.system, messages }, betas: string[] = [];
+    const body: Json = { model: q.model, stream: true, max_tokens: 16000, system: q.stable ? [{ type: 'text', text: q.system, cache_control: { type: 'ephemeral' } }] : q.system, messages }, betas: string[] = [];
     if (q.effort === 'off') { if (w.think === 0) body.thinking = { type: 'disabled' }; else if (w.think === 1) body.output_config = { effort: 'low' }; }
     else if (w.think === 0) { body.thinking = { type: 'adaptive', display: 'summarized' }; body.output_config = { effort: q.effort }; }
     else if (w.think === 1) { body.thinking = { type: 'enabled', budget_tokens: BUDGET[q.effort] }; body.max_tokens += BUDGET[q.effort]; }

@@ -63,7 +63,7 @@ const WAYS = {
 };
 
 export async function services({ dist, heard = 'What is the weather in Rome' }) {
-  const S = { asked: [], sockets: [], uploads: [], heard, live: true, port: 0, slow: 6, refuse: new Map(), mcp: { reads: true }, files: {} };
+  const S = { asked: [], sockets: [], uploads: [], heard, live: true, port: 0, slow: 6, refuse: new Map(), mcp: { reads: true }, files: {}, hint: () => '-' };
   const server = createServer(async (q, r) => {
     const url = new URL(q.url, 'http://x'), chunks = [];
     for await (const c of q) chunks.push(c);
@@ -96,7 +96,9 @@ export async function services({ dist, heard = 'What is the weather in Rome' }) 
       if (/noeffort/.test(w) && (j.reasoning?.effort || j.reasoning_effort || j.output_config || j.generationConfig)) return say(400, { error: { message: 'Unsupported parameter: reasoning effort' } });
       r.writeHead(200, { ...head, 'content-type': 'text/event-stream' });
       let n = 0;
-      for (const e of WAYS[way].write(plan(a.q, a.got, a.tools, S.answers, S.bomb))) {
+      const sys = typeof a.system === 'string' ? a.system : (a.system ?? []).map((x) => x.text).join('\n');
+      if (S.slowHint && /^You are a prompter/.test(sys)) await wait(S.slowHint);
+      for (const e of WAYS[way].write(/^You are a prompter/.test(sys) ? [{ text: S.hint(a.q, sys) }] : plan(a.q, a.got, a.tools, S.answers, S.bomb))) {
         if (e.pause) { await wait(e.pause); continue; }
         if (/break/.test(w) && ++n > 6) { r.destroy(); return; }
         if (r.destroyed) return;

@@ -30,13 +30,15 @@ export interface Settings {
   /** Two or three short questions to go on with, after an answer. */
   ideas: boolean;
   tilt: boolean;
+  /** A tap begins to speak, too: for those whose Even app gives holding to something else. */
+  tapSpeaks: boolean;
 }
 
 export const fresh = (): Settings => ({
   v: 1, services: [], chosen: null, effort: 'low', keys: {},
   voice: { with: 'auto', language: '', words: [], mic: 'glasses', pause: 2 },
   tools: { on: true, off: ['place'], ask: true, search: 'auto', painter: 'auto', painterModel: '' },
-  memory: [], servers: [], language: '', instructions: '', phrases: [], ideas: true, tilt: false,
+  memory: [], servers: [], language: '', instructions: '', phrases: [], ideas: true, tilt: false, tapSpeaks: false,
 });
 
 const isObject = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);

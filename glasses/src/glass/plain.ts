@@ -1,7 +1,6 @@
 // What a model writes, as lines that read well on the glasses: no marks of Markdown, tables as short lists, formulas as text.
 import { type Block, type Inline, blocks } from '../core/markdown.ts';
-import { BYTES, LINES, NARROW, WIDE } from './page.ts';
-import { bytes, clean, lost, width, wrap } from './type.ts';
+import { clean, lost, width } from './type.ts';
 
 const UP: Record<string, string> = { '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹' }, DOWN: Record<string, string> = { '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄', '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉' };
 const SIGNS: Record<string, string> = { times: '×', cdot: '·', div: '÷', pm: '±', le: '≤', leq: '≤', ge: '≥', geq: '≥', ne: '≠', neq: '≠', approx: '≈', infty: '∞', to: '→', rightarrow: '→', Rightarrow: '⇒', leftarrow: '←', sum: '∑', prod: '∏', int: '∫', partial: '∂', degree: '°', circ: '°', alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε', theta: 'θ', lambda: 'λ', mu: 'μ', pi: 'π', rho: 'ρ', sigma: 'σ', tau: 'τ', phi: 'φ', omega: 'ω', Delta: 'Δ', Sigma: 'Σ', Omega: 'Ω', ldots: '...', dots: '...', cdots: '...', in: '∈', quad: ' ', qquad: ' ', left: '', right: '', displaystyle: '', '%': '%', '$': '$', '&': '&', ',': ' ', ';': ' ', '!': '', ' ': ' ' };
@@ -44,26 +43,6 @@ export function plain(source: string): string {
     before = b.kind;
   }
   return clean(out.join('\n')).replace(/\n{3,}/g, '\n\n').trim();
-}
-
-export interface Sheet { text: string; /** Lines that are left free at the top, for what is drawn there. */ from: number }
-/** Pages of whole lines. The first may have less room: a picture stands beside it, or a number above it. A page that was full once
- *  never changes: what comes later only makes more of them. */
-export function sheets(text: string, first: { narrow?: boolean; from?: number } = {}): Sheet[] {
-  if (!text) return first.narrow || first.from ? [{ text: '', from: first.from ?? 0 }] : [];
-  const from = first.from ?? 0, top = LINES - from;
-  const all = wrap(text, (n) => (first.narrow && n < top ? NARROW : WIDE)), out: Sheet[] = [];
-  let page: string[] = [], size = 0;
-  const end = () => { while (page.length && !page[page.length - 1]) page.pop(); if (page.length || !out.length) out.push({ text: page.join('\n'), from: out.length ? 0 : from }); [page, size] = [[], 0]; };
-  for (const l of all) {
-    if (!page.length && !l && out.length) continue;
-    const n = bytes(l) + 1;
-    if (page.length === (out.length ? LINES : top) || size + n > BYTES) { end(); if (!l) continue; }
-    page.push(l);
-    size += n;
-  }
-  end();
-  return out;
 }
 
 /** Must the phone write it as a picture? */

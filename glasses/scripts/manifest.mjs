@@ -23,7 +23,7 @@ const app = {
   entrypoint: 'index.html',
   permissions: [
     { name: 'network', desc: 'Sends your question, voice and photos straight to the AI and speech services you chose, with your own key, and looks up Wikipedia, photos and weather. Any other address is one that you typed in yourself. coding has no server of its own.', whitelist: [...whitelist, ANY] },
-    { name: 'g2-microphone', desc: 'Hears your question while you hold the temple or the ring, or after a tap until you stop speaking. Also when you try your voice in the settings. It is off at all other times.' },
+    { name: 'g2-microphone', desc: 'Hears your question while you hold the temple or the ring, or after a tap until you stop speaking. Also while the prompter runs, which you start, and when you try your voice in the settings. It is off at all other times.' },
     { name: 'phone-microphone', desc: 'Hears your question through the phone instead, if you choose that in Settings, Voice.' },
     { name: 'camera', desc: 'Takes a photo with the phone when you want to ask about something you see.' },
     { name: 'album', desc: 'Lets you pick a photo from the phone to ask about it.' },

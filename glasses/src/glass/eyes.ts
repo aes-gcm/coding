@@ -13,11 +13,18 @@ export class Eyes {
   #bridge: Bridge;
   #want: Page | null = null;
   /** What the glasses have: the page, its texts, and its pictures as far as they were sent. */
-  #there: { page: Page; texts: Map<number, string>; images: Map<number, Gray> } | null = null;
+  #there: { page: Page; texts: Map<number, string>; images: Map<number, Gray>; /** Sent once since the page was made. */ once: Set<number> } | null = null;
   #created = false; #busy = false; #failed = 0;
   /** The page has been asked for again, though it looks the same: the focus of a list is to begin at the top. */
   #again = false;
   onChange: () => void = () => {};
+  /** The glasses take no pictures at the moment. It happens after their question whether to leave, and ends only with the program. */
+  blind = false;
+  /** Why not; empty when they do again. */
+  onPictures: (trouble: string) => void = () => {};
+  #refused = 0; #letters = false; #laid = -1e9; #later = 0;
+  /** Has this page only just come? Some glasses report a tap on the first row by themselves then. */
+  get young(): boolean { return performance.now() - this.#laid < 450; }
   constructor(bridge: Bridge) { this.#bridge = bridge; }
 
   get page(): Page | null { return this.#want; }
@@ -61,11 +68,38 @@ export class Eyes {
       return ok;
     }
     this.#texts = 0;
-    if (!image) return null;
-    const g = image.image ?? gray(image.w, image.h);
-    const ok = (await this.#bridge.updateImageRawData(new ImageRawDataUpdate({ containerID: image.id, containerName: image.name, imageData: base64(await png(g)) }))) === 'success';
-    if (ok) t.images.set(image.id, g);
-    return ok;
+    const since = performance.now() - this.#laid;
+    if (!image) {
+      // "Success" says that the phone took it, not that it shines. What came right after a new page goes once more when all is quiet.
+      if (!t.once.size) return null;
+      if (since < 1300) { clearTimeout(this.#later); this.#later = setTimeout(() => void this.#pump(), 1320 - since) as unknown as number; return null; }
+      const id = [...t.once][0]!, b = p.boxes.find((x): x is ImageBox => x.kind === 'image' && x.id === id);
+      t.once.delete(id);
+      if (b?.image && !this.blind) await this.#send(b, b.image);
+      return true;
+    }
+    if (since < 150) await new Promise((r) => setTimeout(r, 150 - since));
+    const g = image.image ?? gray(image.w, image.h), said = await this.#send(image, g);
+    if (said === 'success') {
+      t.images.set(image.id, g);
+      if (since < 1300) t.once.add(image.id);
+      this.#refused = 0;
+      if (this.blind) { this.blind = false; this.onPictures(''); }
+      return true;
+    }
+    this.#letters = !this.#letters;
+    if (++this.#refused < 4) { await new Promise((r) => setTimeout(r, 120)); return true; }
+    // Enough: the words must not wait for it. The next picture is tried again, but not as often.
+    this.#refused = 2;
+    t.images.set(image.id, g);
+    this.blind = true;
+    this.onPictures(String(said));
+    return true;
+  }
+  /** As bytes: a text of letters (base64) is allowed by the SDK too, but real glasses stayed empty with it. */
+  async #send(b: ImageBox, g: Gray): Promise<string> {
+    const data = await png(g);
+    return this.#bridge.updateImageRawData(new ImageRawDataUpdate({ containerID: b.id, containerName: b.name, imageData: this.#letters ? base64(data) : data }));
   }
   #texts = 0;
 
@@ -90,7 +124,8 @@ export class Eyes {
       // The glasses may have lost the page altogether: then only a first one is taken.
       if (!ok && this.#failed > 1) ok = (await this.#bridge.createStartUpPageContainer(new CreateStartUpPageContainer(page))) === 0;
     }
-    if (ok) this.#there = { page: p, texts: new Map(p.boxes.flatMap((b) => (b.kind === 'text' ? [[b.id, key(b)] as const] : []))), images: new Map() };
+    if (ok) this.#there = { page: p, texts: new Map(p.boxes.flatMap((b) => (b.kind === 'text' ? [[b.id, key(b)] as const] : []))), images: new Map(), once: new Set() };
+    this.#laid = performance.now();
     return ok;
   }
 }

@@ -15,6 +15,8 @@ import type { Host } from './host.ts';
 import { I } from './icons.ts';
 import { drawMirror } from './mirror.ts';
 import { written } from './text.ts';
+import type { Sheet } from '../core/sheets.ts';
+import { textOf } from '../tools/files.ts';
 
 type Draw = () => (Node | null | false)[];
 interface Asked { title: string; about?: string; yes: string; bad?: boolean; f: () => void }
@@ -93,7 +95,8 @@ export class Phone {
       for (const l of lines) { const d = dayOf(l.at); if (d !== day) days.push(h('div', { class: 'day', key: `day-${d}` }, (day = d))); days.push(this.#line(l)); }
       return [
         this.#bar('coding', { right: h('button', { class: 'round right', 'aria-label': t('settings'), onclick: () => this.#push(this.#settings()) }, icon(I.gear)) }),
-        h('div', { class: 'scroll', key: 'list' }, this.#mirror(), h('div', { class: 'state' }, t(screen.connected ? 'onGlassesNow' : 'glassesOff')), ...days, lines.length ? h('div', { class: 'foot' }) : h('div', { class: 'empty' }, t('noChatsYet'))),
+        h('div', { class: 'scroll', key: 'list' }, this.#mirror(), h('div', { class: 'state' }, t(screen.connected ? 'onGlassesNow' : 'glassesOff')), screen.trouble ? h('div', { class: 'note wrong' }, t('noPictures', { why: screen.trouble })) : null,
+          h('div', { class: 'group', key: 'prompter', style: 'margin:14px 16px 4px' }, this.#row({ icon: I.lines, name: t('prompter'), about: t(this.#host.prompter ? 'prompterRuns' : 'prompterAbout'), go: () => this.#push(this.#prompter()) })), ...days, lines.length ? h('div', { class: 'foot' }) : h('div', { class: 'empty' }, t('noChatsYet'))),
         this.#composer(null),
       ];
     } };
@@ -283,6 +286,43 @@ export class Phone {
     return me;
   }
 
+  // ---- the prompter -------------------------------------------------------------------------------
+
+  #begin(s: Sheet | null): void { if (!this.#ready) { this.#push(this.#welcome()); return; } try { this.#host.startPrompter(s); this.#stack.length = 1; this.draw(); } catch (e) { this.say((e as Error).message); this.#push(this.#voice()); } }
+  #prompter(): Screen {
+    return { name: 'prompter', form: true, draw: () => {
+      const l = this.#host.sheets.list, runs = this.#host.prompter;
+      return [this.#bar(t('prompter')), h('div', { class: 'scroll' }, h('div', { class: 'note', style: 'padding-top:0' }, t('prompterNote')),
+        runs ? h('div', { class: 'hello', style: 'padding-top:0' }, h('p', null, runs.trouble || t('prompterRuns')), h('button', { class: 'big', onclick: () => this.#host.stopPrompter() }, t('stop'))) : null,
+        h('div', { class: 'head' }, t('material')), h('div', { class: 'group' }, l.map((s) => this.#row({ key: s.id, name: s.name || t('material'), about: s.text ? `${s.text.slice(0, 60).replace(/\s+/g, ' ')}…` : undefined, go: () => this.#push(this.#sheetPage(s)) })), this.#row({ name: t('add'), go: () => { const s = this.#host.sheets.add(); this.#push(this.#sheetPage(s)); } })),
+        runs ? null : h('div', { class: 'group', style: 'margin-top:20px' }, this.#row({ name: t('withoutMaterial'), go: () => this.#begin(null) })),
+        h('div', { class: 'note' }, t('prompterLaw')), h('div', { class: 'foot' }))];
+    } };
+  }
+  #sheetPage(s: Sheet): Screen {
+    let timer = 0;
+    const keep = () => { clearTimeout(timer); timer = setTimeout(() => this.#host.sheets.save(s), 400) as unknown as number; };
+    const load = async (e: Event) => {
+      const f = e.target as HTMLInputElement, file = f.files?.[0];
+      if (!file) return;
+      const x = await textOf(file.name, new Uint8Array(await file.arrayBuffer())).catch(() => null);
+      f.value = '';
+      if (!x) { this.say(t('badFile')); return; }
+      s.text = s.text.trim() ? `${s.text.trim()}\n\n${x}` : x;
+      s.name ||= file.name.replace(/\.\w+$/, '');
+      keep();
+      this.draw();
+    };
+    return { name: `sheet-${s.id}`, form: true, left: () => { clearTimeout(timer); if (!s.name.trim() && !s.how.trim() && !s.text.trim()) this.#host.sheets.remove(s.id); else this.#host.sheets.save(s); }, draw: () => [this.#bar(s.name || t('material')), h('div', { class: 'scroll' },
+      h('div', { class: 'group' }, h('div', { class: 'line' }, h('input', { class: 'field', placeholder: t('sheetName'), value: s.name, oninput: (e: Event) => { s.name = (e.target as HTMLInputElement).value; keep(); } }))),
+      h('div', { class: 'head' }, t('sheetHow')), h('div', { class: 'group' }, h('textarea', { class: 'area', rows: 3, placeholder: t('sheetHowHint'), value: s.how, oninput: (e: Event) => { s.how = (e.target as HTMLTextAreaElement).value; keep(); } })),
+      h('div', { class: 'head' }, t('sheetText')), h('div', { class: 'group' }, h('textarea', { class: 'area', rows: 9, placeholder: t('sheetTextHint'), value: s.text, oninput: (e: Event) => { s.text = (e.target as HTMLTextAreaElement).value; keep(); } })),
+      h('div', { class: 'group', style: 'margin-top:12px' }, h('label', { class: 'line' }, h('div', null, t('loadFile')), h('input', { type: 'file', accept: '.txt,.md,.csv,.json,.html,.docx,text/*', style: 'display:none', onchange: (e: Event) => void load(e) }))),
+      h('div', { class: 'group', style: 'margin-top:20px' }, this.#row({ name: t('autoHints'), about: t('autoHintsAbout'), on: s.auto, flip: () => { s.auto = !s.auto; keep(); this.draw(); } })),
+      h('div', { class: 'hello', style: 'padding-top:0' }, h('button', { class: 'big', onclick: () => { this.#host.sheets.save(s); this.#begin(s); } }, t('startOnGlasses'))),
+      h('div', { class: 'group', style: 'margin-top:20px' }, this.#row({ name: t('deleteSheet'), bad: true, go: () => { clearTimeout(timer); [s.name, s.how, s.text] = ['', '', '']; this.#back(); } })), h('div', { class: 'foot' }))] };
+  }
+
   // ---- settings ----------------------------------------------------------------------------------
 
   #settings(): Screen {
@@ -404,7 +444,7 @@ export class Phone {
   }
   #gestures(): Screen {
     const all: [Word, Word][] = [['gestureHold', 'gestureHoldDoes'], ['gestureTap', 'gestureTapDoes'], ['gestureSwipe', 'gestureSwipeDoes'], ['gestureDouble', 'gestureDoubleDoes'], ['gestureMenu', 'gestureMenuDoes']];
-    return { name: 'gestures', form: true, draw: () => [this.#bar(t('gestures')), h('div', { class: 'scroll' }, h('div', { class: 'group' }, all.map(([a, b]) => h('div', { class: 'line' }, h('div', null, t(a), h('small', null, t(b)))))), h('div', { class: 'note' }, t('gesturesAbout')), h('div', { class: 'group', style: 'margin-top:28px' }, this.#row({ name: t('tilt'), about: t('tiltAbout'), on: this.#host.settings.tilt, flip: () => this.#host.change((s) => { s.tilt = !s.tilt; }) })), h('div', { class: 'foot' }))] };
+    return { name: 'gestures', form: true, draw: () => [this.#bar(t('gestures')), h('div', { class: 'scroll' }, h('div', { class: 'group' }, all.map(([a, b]) => h('div', { class: 'line' }, h('div', null, t(a), h('small', null, t(b)))))), h('div', { class: 'note' }, t('gesturesAbout')), h('div', { class: 'group', style: 'margin-top:28px' }, this.#row({ name: t('tapSpeaks'), about: t('tapSpeaksAbout'), on: this.#host.settings.tapSpeaks, flip: () => this.#host.change((s) => { s.tapSpeaks = !s.tapSpeaks; }) }), this.#row({ name: t('tilt'), about: t('tiltAbout'), on: this.#host.settings.tilt, flip: () => this.#host.change((s) => { s.tilt = !s.tilt; }) })), h('div', { class: 'foot' }))] };
   }
   #instructions(): Screen { return { name: 'instructions', form: true, draw: () => [this.#bar(t('instructions')), h('div', { class: 'scroll' }, this.#area(this.#host.settings.instructions, '', (v) => this.#host.change((s) => { s.instructions = v; })), h('div', { class: 'note' }, t('instructionsAbout')))] }; }
   #phrases(): Screen { return { name: 'phrases', form: true, draw: () => [this.#bar(t('phrases')), h('div', { class: 'scroll' }, this.#area(this.#host.settings.phrases.join('\n'), '', (v) => this.#host.change((s) => { s.phrases = v.split('\n').map((x) => x.trim()).filter(Boolean); })), h('div', { class: 'note' }, t('phrasesAbout')))] }; }

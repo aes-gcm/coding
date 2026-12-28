@@ -24,13 +24,13 @@
     if (m.length > 10) bad('more than 10 in the menu');
     for (const x of m) if (bytes(x.itemName) > 32 || !x.itemID) bad(`in the menu: ${x.itemName}`);
   }
-  const lay = (d) => { check(d); H.page = { text: (d.textObject ?? []).map((x) => ({ ...x })), list: (d.listObject ?? []).map((x) => ({ ...x })), image: (d.imageObject ?? []).map((x) => ({ ...x, data: null })), menu: d.menuObject?.menuItems ?? [] }; H.focus = 0; };
+  const lay = (d) => { check(d); H.page = { text: (d.textObject ?? []).map((x) => ({ ...x })), list: (d.listObject ?? []).map((x) => ({ ...x })), image: (d.imageObject ?? []).map((x) => ({ ...x, data: null })), menu: d.menuObject?.menuItems ?? [] }; H.focus = 0; H.laid = performance.now(); };
 
   const DO = {
     async createStartUpPageContainer(d) { await wait(120 * slow); if (H.page) return 1; lay(d); return 0; },
     async rebuildPageContainer(d) { await wait(165 * slow); if (!H.page) return false; lay(d); H.flicker++; return true; },
     async textContainerUpgrade(d) { await wait(83 * slow); const x = H.page?.text.find((y) => y.containerID === d.containerID && y.containerName === d.containerName); if (!x) { bad(`no text ${d.containerName}`); return false; } if (d.content.length > 2000 || bytes(d.content) > 999) bad(`a text of ${bytes(d.content)} bytes`); x.content = d.content; if (d.textColor !== undefined) x.textColor = d.textColor; return true; },
-    async updateImageRawData(d) { if (H.sending) bad('two pictures at once'); H.sending = true; const x = H.page?.image.find((y) => y.containerID === d.containerID && y.containerName === d.containerName); await wait((104 + ((x?.width ?? 0) * (x?.height ?? 0)) / 2 * 0.0039) * slow); H.sending = false; if (!x) { bad(`no picture ${d.containerName}`); return 'imageException'; } x.data = d.imageData; return 'success'; },
+    async updateImageRawData(d) { if (H.sending) bad('two pictures at once'); H.sending = true; const x = H.page?.image.find((y) => y.containerID === d.containerID && y.containerName === d.containerName); await wait((104 + ((x?.width ?? 0) * (x?.height ?? 0)) / 2 * 0.0039) * slow); H.sending = false; if (!x) { bad(`no picture ${d.containerName}`); return 'imageException'; } if (H.wedged) return 'sendFailed'; if (!Array.isArray(d.imageData)) { bad('a picture that is not bytes'); return 'sendFailed'; } if (H.forgets && performance.now() - H.laid < H.forgets) return 'success'; x.data = d.imageData; return 'success'; },
     async audioControl(d) { await wait(60 * slow); if (d.isOpen && d.source !== 'phone' && !H.page) return false; H.mic = d.isOpen ? d.source : null; return true; },
     async imuControl(d) { H.imuSaid = d; H.imu = (d.isOpen ?? d.iMUReportEn) ? d.reportFrq ?? 100 : null; return true; },
     async shutDownPageContainer(d) { if (d.exitMode !== 1) bad(`leaves with ${d.exitMode}`); H.exit = true; event('sysEvent', { eventType: 4 }); return true; },
@@ -57,7 +57,7 @@
     if (H.exit) { if (what === 'yes') { event('sysEvent', { eventType: 7 }); H.exit = false; H.page = null; } else if (what === 'no' || what === 'double') { H.exit = false; event('sysEvent', { eventType: 5 }); } return; }
     switch (what) {
       case 'tap':
-        if (list()) { const n = list().itemContainer.itemName; event('listEvent', { containerID: list().containerID, containerName: list().containerName, currentSelectItemName: n[H.focus], ...(H.focus ? { currentSelectItemIndex: H.focus } : {}) }); if (traps) { await wait(350); event('sysEvent', { eventSource: source }); } }
+        if (list()) { const young = 480 - (performance.now() - H.laid); if (young > 0) await wait(young); const n = list().itemContainer.itemName; event('listEvent', { containerID: list().containerID, containerName: list().containerName, currentSelectItemName: n[H.focus], ...(H.focus ? { currentSelectItemIndex: H.focus } : {}) }); if (traps) { await wait(350); event('sysEvent', { eventSource: source }); } }
         else if (traps) { event('textEvent', { containerID: text().containerID, containerName: text().containerName }); await wait(350); event('sysEvent', { eventSource: source }); }
         else event('sysEvent', { eventSource: source });
         return;
@@ -74,13 +74,13 @@
       case 'release': event('sysEvent', { eventType: 10 }); return;
     }
   };
-  H.pick = async (row) => { const i = typeof row === 'number' ? row : list()?.itemContainer.itemName.findIndex((n) => n.includes(row)); if (!(i >= 0)) throw new Error(`no row "${row}" in ${JSON.stringify(list()?.itemContainer.itemName ?? null)}`); H.focus = i; await H.act('tap'); };
+  H.pick = async (row) => { const young = 480 - (performance.now() - H.laid); if (young > 0) await wait(young); const i = typeof row === 'number' ? row : list()?.itemContainer.itemName.findIndex((n) => n.includes(row)); if (!(i >= 0)) throw new Error(`no row "${row}" in ${JSON.stringify(list()?.itemContainer.itemName ?? null)}`); H.focus = i; await H.act('tap'); };
   H.system = async (item) => { event('sysEvent', { eventType: 4 }); await wait(20); const m = H.page.menu.find((x) => x.itemName.includes(item)); if (!m) throw new Error(`not in the menu: ${item}`); event('menuItemClickEvent', { itemID: m.itemID }); await wait(10); event('sysEvent', { eventType: 5 }); };
   H.status = (connectType) => tell('deviceStatusChanged', { sn: 'S1', connectType, isWearing: true });
   /** Sound into the microphone that is open, in pieces of 100 ms; `fast` times as quick as it was spoken. */
-  H.speak = async (b64, fast = 8) => { const s = atob(b64); for (let i = 0; i < s.length; i += 3200) { const p = s.slice(i, i + 3200); if (H.mic) event('audioEvent', { audioPcm: Array.from(p, (c) => c.charCodeAt(0)), source: H.mic }); await wait(100 / fast); } };
+  H.speak = async (b64, fast = 8, speakerRole) => { const s = atob(b64); for (let i = 0; i < s.length; i += 3200) { const p = s.slice(i, i + 3200); if (H.mic) event('audioEvent', { audioPcm: Array.from(p, (c) => c.charCodeAt(0)), source: H.mic, ...(speakerRole ? { speakerRole } : {}) }); await wait(100 / fast); } };
   H.lean = (x) => event('sysEvent', { eventType: 8, imuData: { x, y: 0, z: 1 } });
-  H.words = () => ({ main: H.page?.text.find((x) => x.isEventCapture === 1 || x.containerName === 'main' || x.containerName === 'title')?.content ?? '', status: H.page?.text.find((x) => x.containerName === 'status')?.content.trim() ?? '', rows: list()?.itemContainer.itemName ?? null, focus: H.focus, menu: H.page?.menu.map((m) => m.itemName) ?? [] });
+  H.words = () => ({ main: [H.page?.text.find((x) => x.isEventCapture === 1 || x.containerName === 'main' || x.containerName === 'title')?.content ?? '', H.page?.text.find((x) => x.containerName === 'more')?.content.trimEnd() ?? ''].filter(Boolean).join('\n'), edge: (H.page?.text.find((x) => x.containerName === 'edge')?.content ?? '').replace(/\s+/g, ''), status: H.page?.text.find((x) => x.containerName === 'status')?.content.trim() ?? '', rows: list()?.itemContainer.itemName ?? null, focus: H.focus, menu: H.page?.menu.map((m) => m.itemName) ?? [] });
 
   // ---- the network: only what the package may reach, and all of it leads to the stand -------------------
   const real = window.fetch.bind(window), Real = window.WebSocket;

@@ -18,6 +18,7 @@ async function begin(): Promise<void> {
 
   const glasses = new Glasses(app, eyes), phone = new Phone(app, document.getElementById('app')!);
   eyes.onChange = () => { app.screen.page = eyes.page; phone.draw(); };
+  eyes.onPictures = (trouble) => { app.screen.trouble = trouble; app.tell(); };
   store.onLost = () => phone.say(t('notKept'));
   bridge.onEvenHubEvent((e) => glasses.event(e));
   // Opened again while the old page is still there: from the start.

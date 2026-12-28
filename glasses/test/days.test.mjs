@@ -14,7 +14,7 @@ test('a menu of the system over the page, a notification, the lock: everything g
   await g.run(() => window._listenEvenAppMessage({ type: 'listen_even_app_data', method: 'evenHubEvent', data: { type: 'sysEvent', jsonData: { eventType: 4 } } }));
   await wait(200);
   await g.run(() => window._listenEvenAppMessage({ type: 'listen_even_app_data', method: 'evenHubEvent', data: { type: 'sysEvent', jsonData: { eventType: 5 } } }));
-  await g.shows(/1\/2 ↓/, 9000);
+  await g.until(() => window.host.words().edge === '↓', 9000);
   await g.clean();
   await g.close();
 });

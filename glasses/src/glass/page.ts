@@ -15,13 +15,12 @@ export interface Page { layout: string; boxes: Box[]; menu?: Menu }
 
 export const SCREEN = { w: 576, h: 288 } as const;
 /** The text begins here, and is this wide. Its box is a little wider: the glasses may measure a hair differently. */
-export const LEFT = 24, WIDE = 520, LINES = 8;
+export const LEFT = 12, WIDE = 536, LINES = 10;
 /** Beside a picture. */
-export const NARROW = 232;
-/** More than this at once is slow, and may not fit into the memory of the glasses. */
-export const BYTES = 600;
+export const NARROW = 260;
 
-const TOP = 6, STATUS = 247;
+/** Ten lines of Cyrillic are more bytes than one text may have: they are in two, five lines each. */
+const TOP = 4, HALF = 5, STATUS = TOP + (LINES - 1) * LINE;
 /** Where the four pictures of the page lie. What is drawn outside of them does not show. */
 const PLACES = [
   { id: 1, name: 'right-top', x: 288, y: 0, w: 288, h: 144 },
@@ -36,8 +35,11 @@ export const SIDE = { x: 288, y: 0, w: 288, h: 244 } as const;
 export type Bar = { kind: 'face'; face: Face } | { kind: 'voice'; levels: readonly number[]; seconds: number } | { kind: 'time'; seconds: number } | { kind: 'none' };
 
 export interface Talk {
-  /** Lines that are broken already. */
+  /** Lines that are broken already: ten, or nine when there is something in the last one. */
   text: string;
+  /** Is there more above and below? */
+  up?: boolean;
+  down?: boolean;
   bright?: number;
   bar?: Bar;
   /** The last line: beside the bar, and at its right end. */
@@ -53,7 +55,7 @@ const barWide = (b: Bar): number => (b.kind === 'voice' ? 272 : b.kind === 'face
 
 export function talk(t: Talk): Page {
   const b = t.bar ?? { kind: 'none' }, from = barWide(b), pad = Math.round(from / width(' ')), line = apart(t.status ?? '', t.right ?? '', WIDE - pad * width(' '));
-  const g = gray(SCREEN.w, SCREEN.h);
+  const g = gray(SCREEN.w, SCREEN.h), all = t.text.split('\n').slice(0, LINES);
   t.art?.(g);
   if (b.kind === 'face') mark(g, LEFT, 246, CELL, b.face);
   if (b.kind === 'voice') { wave(g, b.levels, LEFT, 245, 176, 34, 2, 2); large(g, clock(b.seconds), LEFT + 188, 252, 3); }
@@ -63,8 +65,10 @@ export function talk(t: Talk): Page {
     menu: t.menu,
     boxes: [
       ...PLACES.map((p): ImageBox => ({ kind: 'image', ...p, z: p.id, image: cut(g, p.x, p.y, p.w, p.h) })),
-      { kind: 'text', id: 5, name: 'main', x: LEFT, y: TOP, w: SCREEN.w - LEFT - 6, h: LINES * LINE + 8, z: 5, text: t.text || ' ', bright: t.bright ?? 4, capture: true },
-      { kind: 'text', id: 6, name: 'status', x: LEFT, y: STATUS, w: SCREEN.w - LEFT - 6, h: LINE + 4, z: 6, text: line ? ' '.repeat(pad) + line : ' ', bright: 2 },
+      { kind: 'text', id: 5, name: 'main', x: LEFT, y: TOP, w: WIDE + 4, h: HALF * LINE + 4, z: 5, text: all.slice(0, HALF).join('\n') || ' ', bright: t.bright ?? 4, capture: true },
+      { kind: 'text', id: 8, name: 'more', x: LEFT, y: TOP + HALF * LINE, w: WIDE + 4, h: HALF * LINE + 4, z: 7, text: all.slice(HALF).join('\n') || ' ', bright: t.bright ?? 4 },
+      { kind: 'text', id: 9, name: 'edge', x: LEFT + WIDE + 6, y: TOP, w: SCREEN.w - LEFT - WIDE - 6, h: LINES * LINE + 4, z: 8, text: t.up || t.down ? `${t.up ? '↑' : ' '}${'\n'.repeat(LINES - 1)}${t.down ? '↓' : ' '}` : ' ', bright: 2 },
+      { kind: 'text', id: 6, name: 'status', x: LEFT, y: STATUS, w: WIDE + 4, h: LINE + 4, z: 6, text: line ? ' '.repeat(pad) + line : ' ', bright: 2 },
     ],
   };
 }
@@ -109,7 +113,7 @@ export function keys(text: string, rows: readonly string[], menu?: Menu): Page {
     layout: `keys ${rows.join('\n')}`,
     menu,
     boxes: [
-      { kind: 'text', id: 5, name: 'main', x: LEFT, y: TOP, w: 268, h: SCREEN.h - TOP - 2, text: text || ' ', bright: 4 },
+      { kind: 'text', id: 5, name: 'main', x: LEFT, y: TOP, w: 284, h: SCREEN.h - TOP - 2, text: text || ' ', bright: 4 },
       { kind: 'list', id: 7, name: 'list', x: 306, y: 4, w: 266, h: 280, items: rows.map((r) => fitBytes(r, 63)), itemWidth: 0, capture: true },
     ],
   };

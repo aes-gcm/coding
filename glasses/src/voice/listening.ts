@@ -10,13 +10,14 @@ import { type Scribe, scribe } from './scribes.ts';
 export class Microphone {
   #bridge: Pick<EvenAppBridge, 'audioControl'>;
   #want: 'glasses' | 'phone' | null = null; #is: 'glasses' | 'phone' | null = null; #busy: Promise<void> | null = null;
-  #to: ((pcm: Uint8Array) => void) | null = null;
+  #to: ((pcm: Uint8Array, who: 'me' | 'them' | '') => void) | null = null;
   constructor(b: Pick<EvenAppBridge, 'audioControl'>) { this.#bridge = b; }
   get on(): boolean { return this.#is !== null || this.#want !== null; }
-  start(source: 'glasses' | 'phone', to: (pcm: Uint8Array) => void): Promise<void> { [this.#want, this.#to] = [source, to]; return this.#settle(); }
+  start(source: 'glasses' | 'phone', to: (pcm: Uint8Array, who: 'me' | 'them' | '') => void): Promise<void> { [this.#want, this.#to] = [source, to]; return this.#settle(); }
   stop(): Promise<void> { [this.#want, this.#to] = [null, null]; return this.#settle(); }
-  hear(pcm: Uint8Array): void {
-    if (this.#to) this.#to(pcm);
+  /** `role`: who spoke, as the Even app takes it. */
+  hear(pcm: Uint8Array, role = ''): void {
+    if (this.#to) this.#to(pcm, role === 'self' ? 'me' : role === 'other' ? 'them' : '');
     // Sound that nobody asked for: it was left open, by an earlier page perhaps.
     else if (!this.#want && !this.#busy) { this.#is ??= 'glasses'; void this.#settle(); }
   }

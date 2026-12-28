@@ -7,10 +7,14 @@ import { smaller } from '../tools/images.ts';
 import { server } from '../tools/tools.ts';
 import { Listening, Microphone, noMic } from '../voice/listening.ts';
 import { checkVoice } from '../voice/scribes.ts';
-import { setLanguage, t } from '../words/index.ts';
+import { chosenVoice } from '../voice/voices.ts';
+import { language, setLanguage, t } from '../words/index.ts';
+import { Failure } from './http.ts';
 import { type Asked, type Chat, Chats, type Line, type Picture, type Said, newChat, newId } from './chats.ts';
 import { known, type Format, isTyped, learn } from './services.ts';
 import { type Settings, type VoiceId, fresh, keyOf, load, save } from './settings.ts';
+import { Prompter } from './prompter.ts';
+import { type Sheet, Sheets } from './sheets.ts';
 import { Store } from './store.ts';
 import { answer } from './talk.ts';
 
@@ -23,9 +27,12 @@ export class App implements Host {
   question: Question | null = null;
   trial: Host['trial'] = null;
   readonly chats: Chats;
+  readonly sheets: Sheets;
+  /** While it runs. */
+  prompter: Prompter | null = null;
   readonly mic: Microphone;
   readonly bridge: EvenAppBridge;
-  screen: { page: Page | null; connected: boolean } = { page: null, connected: false };
+  screen: { page: Page | null; connected: boolean; trouble: string } = { page: null, connected: false, trouble: '' };
   /** What is typed on the phone right now, and how the phone sends it: into the chat it was typed in, with the photos beside it. */
   typed = '';
   sendTyped: () => void = () => {};
@@ -36,6 +43,7 @@ export class App implements Host {
   constructor(bridge: EvenAppBridge, store: Store) {
     [this.bridge, this.#store] = [bridge, store];
     this.chats = new Chats(store);
+    this.sheets = new Sheets(store);
     this.mic = new Microphone(bridge);
     this.#tick = setInterval(() => { if (this.live.phase === 'thinking') { this.#say(); this.tell(); } }, 1000) as unknown as number;
   }
@@ -44,7 +52,7 @@ export class App implements Host {
     this.settings = await load(this.#store);
     learn(this.settings.services);
     setLanguage(this.settings.language, phoneLanguages);
-    await this.chats.load();
+    await Promise.all([this.chats.load(), this.sheets.load()]);
     this.tell();
     this.#prepare();
   }
@@ -208,6 +216,33 @@ export class App implements Host {
     void this.heard().then((w) => { tr.words = w || t('heardNothing'); }, (e: Error) => { tr.error = e.message; }).then(() => this.tell());
   }
 
+  // ---- the prompter -------------------------------------------------------------------------------
+
+  /** Null: without any material. Throws with words when nobody can write down speech. */
+  startPrompter(sheet: Sheet | null): void {
+    if (!chosenVoice(this.settings)) throw new Failure('key', t('noVoiceKey'));
+    this.stopPrompter();
+    this.fresh();
+    this.prompter = new Prompter(this.mic, () => this.settings, sheet ? { ...sheet } : { id: '', name: '', how: '', text: '', auto: true }, () => this.tell());
+    this.prompter.start();
+    this.tell();
+  }
+  /** What was heard and shown becomes a chat, to read again and to ask about. */
+  stopPrompter(): void {
+    const p = this.prompter;
+    if (!p) return;
+    this.prompter = null;
+    p.stop();
+    const c = newChat(), who = { me: '– ', them: '— ', '': '' };
+    let at = 0;
+    const said = (to: number) => { const l = p.heard.slice(at, to); at = Math.max(at, to); return l.map((h) => who[h.who] + h.text).join('\n'); };
+    for (const h of p.hints) { c.entries.push({ who: 'user', at: Date.now(), text: said(h.after) || '…' }, { who: 'model', at: Date.now(), model: this.settings.chosen?.model ?? '', text: h.text }); }
+    const rest = said(p.heard.length);
+    if (rest) c.entries.push({ who: 'user', at: Date.now(), text: rest });
+    if (c.entries.length) { c.title = `${p.sheet.name || t('prompter')}, ${new Date().toLocaleString(language(), { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}`; void this.chats.save(c); }
+    this.tell();
+  }
+
   // ---- checking -----------------------------------------------------------------------------------
 
   async check(service: string, key: string): Promise<string[]> { const k = known(service)!; return isTyped(service) ? (await tryAddress(k.address, k.format, key)).models : models(k, key); }
@@ -215,5 +250,5 @@ export class App implements Host {
   checkVoice(id: string, key: string): Promise<void> { return checkVoice(id as VoiceId, key); }
 
   /** The program is being left: nothing stays on. */
-  async leave(): Promise<void> { clearInterval(this.#tick); this.stop(); await Promise.allSettled([this.mic.stop(), this.bridge.imuControl(false), this.#store.settled()]); }
+  async leave(): Promise<void> { clearInterval(this.#tick); this.stopPrompter(); this.stop(); await Promise.allSettled([this.mic.stop(), this.bridge.imuControl(false), this.#store.settled()]); }
 }

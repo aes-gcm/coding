@@ -35,7 +35,11 @@ describe('rough', { concurrency: 4 }, () => {
   });
 
   it('whatever leads away from listening turns the microphone off', async () => {
-    const g = await st.open({ kept: { ...kept(), chats: [{ id: 'k', title: 'Old', at: 1 }], 'chat.k': { id: 'k', title: 'Old', at: 1, entries: [{ who: 'user', at: 1, text: 'Old' }, { who: 'model', at: 1, model: 'm', text: 'Answer' }] } } });
+    const g = await st.open({ kept: { ...kept({ tapSpeaks: true }), chats: [{ id: 'k', title: 'Old', at: 1 }], 'chat.k': { id: 'k', title: 'Old', at: 1, entries: [{ who: 'user', at: 1, text: 'Old' }, { who: 'model', at: 1, model: 'm', text: 'Answer' }] } } });
+    await g.pick('New chat');
+    await g.shows(/Hold and speak/);
+    await g.until(() => !window.host.words().rows);
+    await wait(700);
     await g.act('tap');
     await g.until(() => window.host.mic);
     await g.shows(/Tap to send/);
@@ -70,7 +74,7 @@ describe('rough', { concurrency: 4 }, () => {
   });
 
   it('the glasses go away in the middle of a word, and come back: taps and holds work', async () => {
-    const g = await st.open({ kept: kept() });
+    const g = await st.open({ kept: kept({ tapSpeaks: true }) });
     await listening(g);
     await g.run(() => window.host.status('disconnected'));
     await off(g);
@@ -89,7 +93,7 @@ describe('rough', { concurrency: 4 }, () => {
   });
 
   it('a release that got lost, then two taps: the next tap and hold are heard', async () => {
-    const g = await st.open({ kept: kept() });
+    const g = await st.open({ kept: kept({ tapSpeaks: true }) });
     await listening(g);
     await g.act('double');
     await g.shows(/Hold and speak/);
@@ -102,13 +106,13 @@ describe('rough', { concurrency: 4 }, () => {
   it('typed in an older chat and sent with a tap: it goes there, once', async () => {
     const chat = (id, t) => ({ id, title: t, at: 1, entries: [{ who: 'user', at: 1, text: t }, { who: 'model', at: 1, model: 'm', text: `Answer ${t}` }] });
     const g = await st.open({ name: 'typed', kept: { ...kept(), chats: [{ id: 'a', title: 'First', at: 2 }, { id: 'b', title: 'Second', at: 1 }], 'chat.a': chat('a', 'First'), 'chat.b': chat('b', 'Second') } });
-    await g.act('down');
+    await g.pick('First');
     await g.shows(/Answer First/);
     await g.run(() => document.querySelectorAll('.chat')[1].click());
     await g.until(() => /Answer Second/.test(document.body.textContent));
     await type(g, 'for the second');
     await g.shows(/for the second▁/);
-    await wait(400);
+    await wait(700);
     await g.act('tap');
     await g.shows(/You asked: for the second/);
     assert.equal(await g.run(() => document.querySelector('.composer textarea').value), '');
@@ -166,13 +170,13 @@ describe('rough', { concurrency: 4 }, () => {
     st.s.bomb = `<svg viewBox="0 0 576 288"><defs><g id="a0"><circle r="3" cx="9" cy="9" fill="#fff"/></g>${Array.from({ length: 9 }, (_, i) => `<g id="a${i + 1}">${`<use href="#a${i}"/>`.repeat(10)}</g>`).join('')}</defs><use href="#a9"/><circle cx="200" cy="144" r="80" fill="#fff"/></svg>`;
     await type(g, 'draw a bomb');
     await send(g);
-    await g.shows(/1\/2 ↓/, 5000);
+    await g.until(() => window.host.page.image[3]?.yPosition === 144 && window.host.page.image.some((i) => i.data), 5000);
     await g.clean();
     await g.close();
   });
 
   it('two taps while listening after a tap: one step back, not two', async () => {
-    const g = await st.open({ kept: kept() });
+    const g = await st.open({ kept: kept({ tapSpeaks: true }) });
     await type(g, 'hello');
     await send(g);
     await g.shows(/You asked: hello/);

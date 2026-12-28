@@ -35,7 +35,7 @@ export async function stand() {
     if (ready) await p.until(() => window.host.page?.text.length > 0);
     const g = {
       ...p, name,
-      act: (a, o) => p.run((a, o) => window.host.act(a, o), a, o ?? {}), pick: (r) => p.run((r) => window.host.pick(r), r), system: (i) => p.run((i) => window.host.system(i), i), speak: (pcm, fast) => p.run((x, f) => window.host.speak(x, f), pcm, fast ?? 10),
+      act: (a, o) => p.run((a, o) => window.host.act(a, o), a, o ?? {}), pick: (r) => p.run((r) => window.host.pick(r), r), system: (i) => p.run((i) => window.host.system(i), i), speak: (pcm, fast, role) => p.run((x, f, r) => window.host.speak(x, f, r ?? undefined), pcm, fast ?? 10, role ?? null),
       words: () => p.run(() => window.host.words()), host: (f, ...a) => p.run(f, ...a),
       /** Until the glasses show this, anywhere. */
       shows: async (re, ms) => { try { return await p.until((r, f) => { const w = window.host.words(), all = [w.main, w.status, ...(w.rows ?? [])].join('\n'); return new RegExp(r, f).test(all) && w; }, ms ?? 6000, re.source, re.flags); } catch (e) { throw new Error(`${e.message}\nThe glasses show: ${JSON.stringify(await g.words())}`); } },
@@ -55,7 +55,7 @@ export async function stand() {
 /** The page as the imitated glasses hold it, for glass.mjs. */
 function fromHost({ page, focus }) {
   const at = (x) => ({ x: x.xPosition ?? 0, y: x.yPosition ?? 0, w: x.width, h: x.height, z: x.zOrderIndex });
-  const image = (x) => { if (!x.data) return undefined; const p = readPng(Buffer.from(x.data, 'base64')); return { w: p.width, h: p.height, px: Uint8Array.from({ length: p.width * p.height }, (_, i) => Math.round(p.data[i * 4] / 17)) }; };
+  const image = (x) => { if (!x.data) return undefined; const p = readPng(Buffer.from(x.data)); return { w: p.width, h: p.height, px: Uint8Array.from({ length: p.width * p.height }, (_, i) => Math.round(p.data[i * 4] / 17)) }; };
   return { page: { boxes: [...page.text.map((x) => ({ kind: 'text', ...at(x), text: x.content, bright: x.textColor, capture: x.isEventCapture === 1 })), ...page.list.map((x) => ({ kind: 'list', ...at(x), items: x.itemContainer.itemName, itemWidth: x.itemContainer.itemWidth })), ...page.image.map((x) => ({ kind: 'image', ...at(x), image: image(x) }))] }, state: { focus } };
 }
 export const picture = (px, o) => writePng(toRgba(px, o));

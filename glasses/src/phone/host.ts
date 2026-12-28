@@ -3,6 +3,8 @@ import type { Page } from '../glass/page.ts';
 import type { Chat, Line, Said } from '../core/chats.ts';
 import type { Format } from '../core/services.ts';
 import type { Settings } from '../core/settings.ts';
+import type { Prompter } from '../core/prompter.ts';
+import type { Sheet, Sheets } from '../core/sheets.ts';
 
 export interface Live {
   phase: 'idle' | 'listening' | 'writing' | 'thinking' | 'answering';
@@ -43,8 +45,12 @@ export interface Host {
   /** The same for an address that was typed in; says also where exactly it answers. No models: it does not list them. */
   checkAddress(address: string, format: Format, key: string): Promise<{ address: string; models: string[] }>;
   checkVoice(service: string, key: string): Promise<void>;
+  readonly sheets: Sheets;
+  readonly prompter: Prompter | null;
+  startPrompter(sheet: Sheet | null): void;
+  stopPrompter(): void;
   tryVoice(on: boolean): void;
   readonly trial: { on: boolean; words: string; level: number; error: string } | null;
-  readonly screen: { page: Page | null; connected: boolean };
+  readonly screen: { page: Page | null; connected: boolean; /** Why the glasses take no pictures; empty when they do. */ trouble: string };
   listen(f: () => void): () => void;
 }

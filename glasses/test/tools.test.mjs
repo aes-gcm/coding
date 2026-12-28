@@ -17,7 +17,8 @@ test('draws: the glasses show it over the whole screen, and what is dangerous in
   const g = await st.open({ kept: { settings: setUp() } });
   await g.ask('draw me a circle');
   await g.until(() => window.host.page.image.length === 4 && window.host.page.image[0].width === 288 && window.host.page.image.every((i) => i.data) && window.host.page.image[3].yPosition === 144);
-  await g.shows(/1\/2 ↓/);
+  await g.until(() => /↓/.test(window.host.words().status), 4000);
+  await wait(500);
   const px = await g.pixels();
   shots.push(px);
   assert.ok(lit(px) > 2000 && px[144 * 576 + 198] > 0, 'the circle is there');
@@ -155,7 +156,7 @@ test('Markdown, a table and a formula become lines', async () => {
   const g = await st.open({ kept: { settings: setUp() } });
   await g.ask('markdown please');
   const w = await g.shows(/7:10: price 39, hours 3[\s\S]*≤ 10/);
-  assert.match(w.main, /• First item\n• Second with code\n\nx² \+ a\/b ≤ 10/);
+  assert.match(w.main, /• First item\n• Second with code\nx² \+ a\/b ≤ 10/);
   assert.doesNotMatch(w.main, /[*#|`$]/);
   shots.push(await g.pixels());
   await g.close();

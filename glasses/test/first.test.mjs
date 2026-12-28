@@ -48,22 +48,41 @@ test('hold, speak, let go: words while speaking, the answer in pages, and the mi
   await g.act('release');
   await g.until(() => window.host.mic === null, 1500);
   await g.shows(/Sentence number 1 says/);
-  const first = (await g.words()).main;
-  await g.until(() => /1\/\d+ ↓/.test(window.host.words().status) && !/answering/.test(''), 8000);
-  await wait(900);
-  assert.equal((await g.words()).main.split('\n').slice(0, 7).join('\n'), first.split('\n').length > 7 ? first.split('\n').slice(0, 7).join('\n') : (await g.words()).main.split('\n').slice(0, 7).join('\n'), 'the page that is read does not move');
-  assert.match((await g.words()).status, /1\/\d+ ↓/);
+  await g.until(() => window.host.words().main.split('\n').length >= 9, 8000);
+  await wait(600);
+  const first = (await g.words()).main.split('\n').slice(0, 9);
+  assert.match(first[0], /^> please say something long/, 'the question stands over its answer');
+  await g.until(() => !document.querySelector('.composer .send u'), 9000);
+  await wait(300);
+  assert.deepEqual((await g.words()).main.split('\n').slice(0, 9), first, 'the page that is read does not move');
+  const page = async () => { const w = await g.words(); return { edge: w.edge, lines: w.main.split('\n') }; }, one = await page();
+  assert.deepEqual([one.edge, one.lines.length], ['↓', 10], 'the whole screen is used');
   await g.act('down', { traps: true });
-  await g.until(() => /^2\//.test(window.host.words().status.replace(/^\s+/, '')), 3000);
-  await wait(500);
-  assert.match((await g.words()).status, /2\/\d+/, 'one long swipe turns one page');
+  await g.until(() => window.host.words().edge === '↑↓', 3000);
+  await wait(700);
+  const two = await page();
+  assert.equal(two.lines[0], one.lines[9], 'one long swipe goes on by one screen, and one line stays');
+  await g.act('up');
+  await wait(700);
+  assert.deepEqual(await page(), one);
   assert.equal(await g.host(() => window.host.flicker), 0, 'speaking, thinking and reading never make a new page');
   await g.clean();
   await g.close();
 });
 
-test('a tap speaks too, a silence sends, and the second report of the tap does nothing', async () => {
+test('a tap does not speak: it shows what else one can do', async () => {
   const g = await st.open({ kept: { settings: setUp() } });
+  await g.act('tap', { traps: true });
+  const w = await g.shows(/Menu/);
+  assert.deepEqual(w.rows.slice(0, 2), ['New chat', 'Chats']);
+  await wait(500);
+  assert.equal(await g.host(() => window.host.mic), null);
+  await g.clean();
+  await g.close();
+});
+
+test('whoever wants it so, speaks with a tap: a silence sends, and the second report of the tap does nothing', async () => {
+  const g = await st.open({ kept: { settings: setUp('openai', 'gpt-6.1-terra', { tapSpeaks: true }) } });
   st.s.heard = 'hello there';
   await g.act('tap', { traps: true });
   await g.shows(/Tap to send/);
@@ -111,8 +130,8 @@ test('closed and opened again: chats, settings and the place are there', async (
   await wait(400);
   await g.close();
   const h = await st.open({ name: 'again' });
-  await h.shows(/↓ Hello again/);
-  await h.act('down');
+  assert.deepEqual((await h.shows(/Hold and speak/)).rows, ['New chat', 'Prompter', 'Hello again', 'Menu'], 'the chats are the first page');
+  await h.pick('Hello again');
   await h.shows(/You asked: hello again/);
   await h.ask('and more');
   await h.shows(/You asked: and more/);

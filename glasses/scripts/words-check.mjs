@@ -5,8 +5,8 @@ import { WIDE } from '../src/glass/page.ts';
 const { en } = await import('../src/words/en.ts'), want = process.argv.slice(2), bad = [];
 const files = readdirSync(new URL('../src/words', import.meta.url)).filter((f) => /^[a-z]{2}\.ts$/.test(f)).map((f) => f.slice(0, 2)).filter((l) => !want.length || want.includes(l));
 /** The system's menu: 32 bytes. Rows of a list: 63 bytes. Rows of the keyboard: half the width. Beside the voice: 248 pixels. */
-const MENU = ['newChat', 'chats', 'writeSilently', 'picture', 'model', 'language'], ROWS = ['byVoice', 'allow', 'deny', 'always', 'onGlasses', 'onPhone', 'takePhoto', 'fromAlbum', 'drawSomething', 'lastPicture', 'whatIsThis', 'older', 'menu', 'automatic', ...MENU], KEYS = ['otherWord', 'finishWord', 'space', 'erase', 'send', 'digits', 'letters', 'spell'];
-const ONE = { letGo: 244, tapToSend: 244, tapAgain: 300, holdAndSpeak: 520, speak: 520, writingDown: 440, drawing: 440, lookingAt: 440, nextTitle: 520 }, TWO = ['setUpOnPhone'], THREE = ['heardNothing', 'typeOnPhone', 'lookAtPhone', 'noChats', 'noVoiceKey', 'noMic', 'noNetwork', 'tooLong'];
+const MENU = ['prompter', 'newChat', 'chats', 'writeSilently', 'picture', 'model', 'language'], ROWS = ['withoutMaterial', 'byVoice', 'allow', 'deny', 'always', 'onGlasses', 'onPhone', 'takePhoto', 'fromAlbum', 'drawSomething', 'lastPicture', 'whatIsThis', 'older', 'menu', 'automatic', ...MENU], KEYS = ['otherWord', 'finishWord', 'space', 'erase', 'send', 'digits', 'letters', 'spell'];
+const ONE = { letGo: 244, tapToSend: 244, tapAgain: 300, holdAndSpeak: 520, speak: 520, writingDown: 440, drawing: 440, lookingAt: 440, nextTitle: 520 }, TWO = ['setUpOnPhone'], THREE = ['prompterListens', 'prompterHold', 'heardNothing', 'typeOnPhone', 'lookAtPhone', 'noChats', 'noVoiceKey', 'noMic', 'noNetwork', 'tooLong'];
 for (const l of files) {
   const w = (await import(`../src/words/${l}.ts`))[l], no = (k, s) => bad.push(`${l}.${k}: ${s}   "${w[k]}"`);
   if (!w) { bad.push(`${l}.ts must export "${l}"`); continue; }

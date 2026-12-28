@@ -17,7 +17,7 @@ test('after the last page: suggestions, one tap asks', async () => {
   await g.until(() => !document.querySelector('.composer .send u'));
   await g.act('down');
   const w = await g.shows(/What next/);
-  assert.deepEqual(w.rows, ['What else?', 'Tell me more', 'Why?', 'Say it', 'Write silently', 'New chat', 'Menu']);
+  assert.deepEqual(w.rows, ['What else?', 'Tell me more', 'Why?', 'New chat', 'Chats', 'Write silently', 'Say it', 'Menu']);
   shots.push(await g.pixels());
   await g.pick('Tell me more');
   await g.shows(/You asked: Tell me more/);
@@ -74,20 +74,14 @@ test('what is typed on the phone shows on the glasses at once, and a tap sends i
 
 test('200 chats: in pages, and each opens; one goes back through what was said', async () => {
   const g = await st.open({ kept: { settings: setUp(), ...chats(200) } });
-  await g.act('up');
-  await g.shows(/Menu/);
-  await g.pick('Chats');
-  let w = await g.shows(/Chat number 1 /);
-  assert.equal(w.rows.length, 19);
+  let w = await g.shows(/Hold and speak/);
+  assert.deepEqual([w.rows.length, w.rows[0], w.rows[2], w.rows[19]], [20, 'New chat', 'Chat number 1 about something', 'Menu']);
   await wait(400);
   await g.pick('Older');
-  w = await g.shows(/Chat number 19 /);
+  w = await g.shows(/Chat number 17 /);
   await wait(400);
   await g.pick('Chat number 25 ');
-  await g.shows(/Answer in Chat number 25/);
-  await wait(300);
-  await g.act('up');
-  await g.shows(/Question Chat number 25/);
+  await g.shows(/> Question Chat number 25.*\nAnswer in Chat number 25/);
   await wait(700);
   await g.act('double');
   await g.shows(/Hold and speak/);
