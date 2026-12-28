@@ -52,21 +52,29 @@ describe('prompter', { concurrency: 1 }, () => {
     await g.close();
   });
 
-  it('only when asked: holding brings a hint now, and swipes go through the earlier ones', async () => {
+  it('only when asked: nothing is sent before, and then what was said a while ago counts too', async () => {
     let k = 0;
     st.s.hint = (q) => (/asks for a hint now/.test(q) ? `Hint number ${++k}` : '-');
     const g = await start({ sheet: { auto: false } });
-    await g.shows(/Hold when you need a hint/);
-    const n = asks().length;
-    await says(g, 'what do you think about that', 'other');
+    await g.shows(/I remember the last minute and a half/);
+    const n = asks().length, u = st.s.uploads.length, w = st.s.sockets.length;
+    st.s.heard = 'what was the price again';
+    await g.speak(sound(4, 1.2), 8, 'other');
+    await g.speak(sound(2, 1.2), 8, 'other');
+    await g.shows(/^(5|10) s$/m);
     await wait(500);
-    assert.equal(asks().length, n, 'by itself it asks nothing');
+    assert.deepEqual([asks().length, st.s.uploads.length, st.s.sockets.length], [n, u, w], 'nothing leaves the phone');
     await g.act('hold');
-    await g.shows(/Hint number 1/);
+    await g.shows(/Let go to send/);
     await g.act('release');
+    await g.shows(/Hint number 1/);
+    assert.equal(st.s.uploads.length, u + 1, 'one recording, all of it');
+    assert.ok(st.s.uploads.at(-1).size > 32000 * 6, `${st.s.uploads.at(-1).size} bytes`);
+    assert.match(last().q, /\[them\] what was the price again/);
     await wait(700);
     await g.act('tap');
     await g.shows(/Hint number 2/);
+    assert.equal(st.s.uploads.length, u + 1, 'nothing new was said, so nothing is sent for it');
     await wait(700);
     await g.act('up');
     assert.match((await g.shows(/Hint number 1/)).edge, /↓/);

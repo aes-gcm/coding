@@ -101,14 +101,23 @@ export class Glasses {
 
   /** The first page is the list of chats, as soon as there is one. */
   #atList(): boolean { return this.#view.kind === 'home' && this.#app.lines.length > 0; }
+  #lost2 = 0;
   /** Holding or a tap asks for a hint now; swipes go through the earlier ones; two taps end it. */
   #prompted(v: View & { kind: 'prompter' }, h: Hand): void {
     const p = this.#app.prompter;
     if (!p) return;
     switch (h.kind) {
-      case 'hold': v.held = p.heard.length; v.at = null; p.force(); return;
+      case 'hold':
+        v.at = null;
+        if (!p.lazy) { v.held = p.heard.length; p.force(); return; }
+        // As everywhere: hold while it is said, let go, and it is sent. What was said before goes along.
+        v.held = 0;
+        clearTimeout(this.#lost2);
+        this.#lost2 = setTimeout(() => { if (this.#view === v && v.held !== undefined) { this.#hands.letGo(); this.#prompted(v, { kind: 'release' }); } }, 30_000) as unknown as number;
+        this.draw();
+        return;
       // Held while the other one was still speaking: now it is known what about.
-      case 'release': if (v.held !== undefined && (p.heard.length > v.held || p.words)) p.force(); v.held = undefined; return;
+      case 'release': clearTimeout(this.#lost2); if (v.held !== undefined && (p.lazy || p.heard.length > v.held || p.words)) p.force(); v.held = undefined; this.draw(); return;
       case 'tap': v.at = null; p.force(); return;
       case 'double': return this.#go({ kind: 'home' });
       case 'previous': case 'next': { const n = p.hints.length, at = (v.at ?? n - 1) + (h.kind === 'next' ? 1 : -1); if (at >= 0) { v.at = at >= n - 1 ? null : at; this.draw(); } return; }
@@ -336,7 +345,7 @@ export class Glasses {
   /** The hint, and in the last line what it hears: so one sees that it does. */
   #prompt(v: View & { kind: 'prompter' }, p: Prompter, menu: Menu): Page {
     const n = p.hints.length, at = v.at ?? n - 1, text = v.at === null && p.writing ? p.writing : (p.hints[at]?.text ?? ''), wait = p.sheet.auto ? 'prompterListens' : 'prompterHold';
-    return talk({ text: text ? lines(needsDrawing(text) ? t('lookAtPhone') : text) : lines(t(wait)), bright: text ? 4 : 2, up: at > 0, down: v.at !== null, status: p.trouble || (p.tail ? ending(clean(p.tail), WIDE - 40) : ''), right: p.thinking && !p.writing ? '…' : '', menu });
+    return talk({ text: text ? lines(needsDrawing(text) ? t('lookAtPhone') : text) : lines(t(wait)), bright: text ? 4 : 2, up: at > 0, down: v.at !== null, status: p.trouble || (p.tail ? ending(clean(p.tail), WIDE - (v.held !== undefined && p.lazy ? width(t('letGo')) + 30 : 60)) : ''), right: v.held !== undefined && p.lazy ? t('letGo') : p.thinking && !p.writing ? '…' : p.lazy && p.waits >= 3 ? t('seconds', { s: Math.round(p.waits / 5) * 5 }) : '', menu });
   }
   #think(): Face { return (['think0', 'think1', 'think2', 'think1'] as const)[this.#frame % 4]; }
   #writes(): Face { return (['write0', 'write1', 'write2'] as const)[this.#frame % 3]; }

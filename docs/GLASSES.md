@@ -115,6 +115,9 @@ that the user puts in on the phone, by hand or from a file.
   stays 2.5 s at least.
 - A text up to 24,000 characters goes along whole, where services can keep it. Of a longer one only the places that fit what is
   being said (`core/sheets.ts`), found on the phone: that takes no time, and the request stays small.
+- With "Hints by themselves" off nothing is sent at all. The phone remembers the last 90 seconds of speech, and holding (or a tap) has
+  them written down in one request, together with what is said while one holds. So hours of listening cost nothing, and a question
+  that was missed need not be asked again. The phone shows how much speech was sent.
 - Holding or a tap asks for a hint now. Two taps end it, and so does everything that leads to another page: nobody is listened to
   without seeing it. What was heard and shown becomes a chat.
 

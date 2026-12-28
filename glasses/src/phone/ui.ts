@@ -293,7 +293,7 @@ export class Phone {
     return { name: 'prompter', form: true, draw: () => {
       const l = this.#host.sheets.list, runs = this.#host.prompter;
       return [this.#bar(t('prompter')), h('div', { class: 'scroll' }, h('div', { class: 'note', style: 'padding-top:0' }, t('prompterNote')),
-        runs ? h('div', { class: 'hello', style: 'padding-top:0' }, h('p', null, runs.trouble || t('prompterRuns')), h('button', { class: 'big', onclick: () => this.#host.stopPrompter() }, t('stop'))) : null,
+        runs ? h('div', { class: 'hello', style: 'padding-top:0' }, h('p', null, runs.trouble || t('prompterRuns')), h('p', null, t('prompterSent', { time: `${Math.floor(runs.sent / 60)}:${String(Math.floor(runs.sent % 60)).padStart(2, '0')}` })), h('button', { class: 'big', onclick: () => this.#host.stopPrompter() }, t('stop'))) : null,
         h('div', { class: 'head' }, t('material')), h('div', { class: 'group' }, l.map((s) => this.#row({ key: s.id, name: s.name || t('material'), about: s.text ? `${s.text.slice(0, 60).replace(/\s+/g, ' ')}…` : undefined, go: () => this.#push(this.#sheetPage(s)) })), this.#row({ name: t('add'), go: () => { const s = this.#host.sheets.add(); this.#push(this.#sheetPage(s)); } })),
         runs ? null : h('div', { class: 'group', style: 'margin-top:20px' }, this.#row({ name: t('withoutMaterial'), go: () => this.#begin(null) })),
         h('div', { class: 'note' }, t('prompterLaw')), h('div', { class: 'foot' }))];

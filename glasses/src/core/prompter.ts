@@ -52,7 +52,7 @@ export class Prompter {
   constructor(mic: Microphone, settings: () => Settings, sheet: Sheet, tell: () => void) {
     [this.sheet, this.#settings, this.#tell] = [sheet, settings, tell];
     this.#finder = sheet.text.length > WHOLE ? new Finder(sheet.text) : null;
-    const s = (this.#stream = new Stream(mic, settings));
+    const s = (this.#stream = new Stream(mic, settings, !sheet.auto));
     s.onWords = tell;
     s.onPause = (text, who, piece) => { if (who !== 'me') this.#consider(piece, text); };
     s.onSaid = (text, who, piece) => { const l = this.heard[this.heard.length - 1]; if (l && l.who === who && l.text.length < 400) l.text += ` ${text}`; else this.heard.push({ who, text }); if (who !== 'me') this.#consider(piece, text); tell(); };
@@ -68,7 +68,20 @@ export class Prompter {
   get tail(): string { return [this.heard[this.heard.length - 1]?.text ?? '', this.#stream.words].filter(Boolean).join(' ').slice(-160); }
 
   /** The user wants one now. */
-  force(): void { this.#asked = { piece: this.#stream.piece, text: this.#stream.words }; this.#ask(true); }
+  force(): void {
+    if (!this.#stream.lazy) { this.#now(); return; }
+    if (this.#catching) return;
+    [this.#catching, this.thinking] = [true, true];
+    this.#tell();
+    void this.#stream.catchUp().then(() => { this.#catching = false; if (this.#over) return; if (this.#deaf) { this.thinking = false; this.#tell(); } else this.#now(); });
+  }
+  #catching = false;
+  /** Nothing is written down until it is wanted. */
+  get lazy(): boolean { return this.#stream.lazy; }
+  /** Seconds of speech that are remembered, and that were sent. */
+  get waits(): number { return this.#stream.waits; }
+  get sent(): number { return this.#stream.sent; }
+  #now(): void { this.#asked = { piece: this.#stream.piece, text: this.#stream.words }; this.#ask(true); }
   /** Something was said. Is it new enough to ask about? */
   #consider(piece: number, text: string): void {
     if (!this.sheet.auto || this.#over || (plain(text).length < 2 && !/[?？]/.test(text)) || (this.#asked.piece === piece && alike(this.#asked.text, text))) return;
